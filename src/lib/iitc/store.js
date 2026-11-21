@@ -7,7 +7,7 @@
 // window.plugin.ingressPlus.
 /* global $, Node */
 (function () {
-  const STORE_VERSION = '1.3.1'
+  const STORE_VERSION = '1.3.2'
   const API_VERSION = 1
   const LOG_PREFIX = '[Ingress Plus store]'
 
@@ -189,7 +189,10 @@
     const list = el('div', { class: 'ingressplus-list' },
       empty ? el('p', { class: 'ingressplus-empty' }, empty) : shown.map(pluginRow))
 
-    bodyNode.replaceChildren(plugins.length ? sidebar : null, list)
+    // replaceChildren would print a null as the text "null", so leave the
+    // sidebar out instead of passing one.
+    if (plugins.length) bodyNode.replaceChildren(sidebar, list)
+    else bodyNode.replaceChildren(list)
   }
 
   const renderDialog = () => {
