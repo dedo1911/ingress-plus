@@ -63,7 +63,7 @@
     {/if}
   {/if}
   {#if obtainableTotal !== null}
-    <p>{ownedObtainable} / {obtainableTotal} Medaillen</p>
+    <p>{ownedObtainable} / {obtainableTotal} badges collected</p>
   {/if}
   <p><a href={resolve('/agent/settings')}>Open Profile Settings</a></p>
 
