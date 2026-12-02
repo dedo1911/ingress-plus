@@ -61,7 +61,6 @@
     vertical-align: middle;
   }
   img {
-    margin-left: 0.25em;
     width: 32px;
   }
   img.machina {
