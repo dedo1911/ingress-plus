@@ -200,7 +200,7 @@
 
   // Stats Tracker Pro API key handling - same pattern as Agent Stats/The
   // Grid above, saved to a separate statsTrackerProApiKey field.
-  const STATS_TRACKER_PRO_KEY_MAX_LENGTH = 32
+  const STATS_TRACKER_PRO_KEY_MAX_LENGTH = 64
   let statsTrackerProApiKey = $state('')
   let showStatsTrackerProApiKeyHint = $state(false)
   let savingStatsTrackerProKey = $state(false)
