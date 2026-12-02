@@ -3,7 +3,9 @@
   import { goto } from '$app/navigation'
   import { browser } from '$app/env'
   import { resolve } from '$app/paths'
+  import { onMount } from 'svelte'
   import { badgeSize, authData, ownedBadges } from '#lib/stores/index.js'
+  import { pb } from '#lib/pocketbase/index.js'
   import { featureFlags } from '#lib/featureFlags.js'
   import AgentName from '#lib/components/AgentName.svelte'
   import ProfileBadge from '#lib/components/ProfileBadge.svelte'
@@ -28,6 +30,19 @@
     badgeSize.set(Math.min(128, width / 7))
   })
 
+  // Total of obtainable badges (unobtainable ones can never be collected).
+  let obtainableTotal = $state(null)
+  const ownedObtainable = $derived($ownedBadges.filter(b => !b.expand?.badge?.unobtainable).length)
+
+  onMount(async () => {
+    try {
+      const res = await pb.collection('badges').getList(1, 1, { filter: 'unobtainable = false' })
+      obtainableTotal = res.totalItems
+    } catch {
+      obtainableTotal = null
+    }
+  })
+
   const username = $derived($authData?.baseModel?.username || '')
   const verification = $derived($authData?.baseModel?.verification || '')
 </script>
@@ -46,6 +61,9 @@
     {:else}
       <p>You are currently not <a href={resolve('/verify')}>verified</a>.</p>
     {/if}
+  {/if}
+  {#if obtainableTotal !== null}
+    <p>{ownedObtainable} / {obtainableTotal} Medaillen</p>
   {/if}
   <p><a href={resolve('/agent/settings')}>Open Profile Settings</a></p>
 
