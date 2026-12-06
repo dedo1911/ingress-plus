@@ -28,7 +28,13 @@
 
 <div class="media-data">
   <div class="image">
-    <img src={media.image_url.replace('http://', 'https://')} alt={media.short_description} />
+    <img
+      src={media.image_url.replace('http://', 'https://')}
+      alt={media.short_description}
+      onerror={(e) => {
+        if (!e.currentTarget.src.endsWith('/images/image_not_available.svg')) e.currentTarget.src = '/images/image_not_available.svg'
+      }}
+    />
   </div>
   <div style="max-width: 512px">
     <h2>{media.short_description}</h2>
