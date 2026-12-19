@@ -119,10 +119,12 @@
         <li><strong>Access your data:</strong> You can download a JSON copy of your account data at any time using the <em>Download my data</em> button in the <em>Your data</em> section of your <a href={resolve('/agent/settings')}>profile settings</a> (uploaded files such as bug-report attachments and plugin files are listed by filename rather than embedded). You may also contact the site admins if you need assistance.</li>
         <li><strong>Delete your data:</strong> You can permanently delete your account and associated data directly using the <em>Delete my account</em> flow in the <em>Your data</em> section of your <a href={resolve('/agent/settings')}>profile settings</a>. This deletes your account, badge progress, connected IITC devices, authored IITC plugins and versions, and bug reports, comments, and upvotes. For Mediagress, attribution is only removed automatically (with discovered Media items kept in the catalogue without attribution and your upload records deleted) for records linked to your account through verification; any other Mediagress uploads are handled by request via <a href="mailto:help@ingress.plus">help@ingress.plus</a>.</li>
     </ul>
-    <p>Self-service data exports and account deletion apply to the live application database. Server request logs,
-      automated database backups, and copies already sent to or processed by third-party services (such as Telegram
-      notifications, Mailjet email delivery, and Cloudflare network and security logs) are retained for a limited
-      time under their respective retention policies and are not included in exports or removed by account deletion.</p>
+    <p>Self-service data exports and account deletion apply to the live application database and do not include or
+      remove server logs, backups, or third-party copies. Server logs (which include IP addresses) are kept for
+      3 days, and automated database backups are kept for 7 days, so deleted data can remain in backups for up to
+      7 days after deletion. Copies already sent to or processed by third-party services (such as Telegram
+      notifications, Mailjet email delivery, and Cloudflare network and security logs) are governed by their own
+      retention policies.</p>
 
     <h2>4. Contact</h2>
     <p>If you have any questions about this Privacy Policy or would like to exercise your rights,
