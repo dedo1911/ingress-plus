@@ -1,10 +1,14 @@
+<script>
+  import { resolve } from '$app/paths'
+</script>
+
 <svelte:head>
     <title>Ingress Plus &middot; Privacy policy</title>
 </svelte:head>
 
 <div>
   <h1>Privacy Policy for Ingress Plus</h1>
-    <p><em>Effective date: August 18th, 2026 (last updated: October 23rd, 2026)</em></p>
+    <p><em>Effective date: August 18th, 2026 (last updated: December 19th, 2026)</em></p>
 
     <p>Welcome, Agent, to Ingress Plus! This project was created to support the Ingress community and enhance your experience in the field.
     We take your privacy seriously. This Privacy Policy explains what information we collect, how we use it,
@@ -30,8 +34,9 @@
         <li>Email address</li>
         <li>URL to your avatar</li>
         <li>Display name</li>
-        <li>OAuth provider name and OAuth token</li>
+        <li>OAuth provider name and provider user ID</li>
     </ul>
+    <p>We also store login-origin records (a device/browser fingerprint for each sign-in) for account security; these are included in your data export.</p>
     <p>Additionally, if set by the user:</p>
     <ul>
         <li>Agent name</li>
@@ -51,7 +56,7 @@
         <li>Media item data, including:
             <ul>
                 <li>Timestamp of when the Media was acquired</li>
-                <li>Internal Ingress player ID</li>
+                <li>A keyed cryptographic hash of your internal Ingress player ID (the raw player ID is not stored)</li>
             </ul>
         </li>
         <li>IP address</li>
@@ -64,8 +69,8 @@
     <h3>1.4 Data Stored on Your System</h3>
     <p>Ingress Plus may store the following data on your device:</p>
     <ul>
-        <li>Cookies (for authentication)</li>
-        <li>Site settings</li>
+        <li>Authentication session data (stored in browser localStorage)</li>
+        <li>Site settings (stored in browser localStorage)</li>
         <li>Timestamp of your last Media upload (plugin)</li>
         <li>List of uploaded Media (plugin)</li>
     </ul>
@@ -89,6 +94,12 @@
       Ingress Plus badges. If you choose to save an API key to your profile for future use, it is stored alongside
       your other account data. These services are independent projects, not affiliated with or vetted by Ingress
       Plus - please review their own privacy practices before connecting an account.</p>
+
+    <h3>1.7 IITC Plugin Store</h3>
+    <p>If you connect a browser to the IITC Plugin Store, we store a device label, a cryptographic hash of the
+      connection token (not the raw token), and the timestamp of when it was last used. If you publish plugins as
+      an author, we additionally store your plugin metadata, icon, uploaded userscript versions, and access rules.</p>
+
     <h2>2. Purposes of Data Usage</h2>
     <p>We use your data for the following purposes:</p>
     <ul>
@@ -104,10 +115,16 @@
     <h2>3. User Rights</h2>
     <p>You have the following rights regarding your personal data:</p>
     <ul>
-        <li><strong>Change your data:</strong> You can edit certain personal data (such as Agent name and Faction) via your profile settings, or you may contact the site admins for other changes.</li>
-        <li><strong>Access your data:</strong> You may request a copy of your personal data by contacting the site admins.</li>
-        <li><strong>Delete your data:</strong> You may request deletion of your personal data by contacting the site admins.</li>
+        <li><strong>Change your data:</strong> You can edit certain personal data (such as Agent name and Faction) via your <a href={resolve('/agent/settings')}>profile settings</a>, or you may contact the site admins for other changes.</li>
+        <li><strong>Access your data:</strong> You can download a ZIP copy of your account data at any time using the <em>Download my data (ZIP)</em> button in the <em>Your data</em> section of your <a href={resolve('/agent/settings')}>profile settings</a> (uploaded files such as bug-report attachments and plugin files are listed by filename rather than embedded). The archive contains a human-readable report (<code>report.html</code>), the machine-readable export (<code>data.json</code>), and a field dictionary (<code>data-dictionary.json</code>). You may also contact the site admins if you need assistance.</li>
+        <li><strong>Delete your data:</strong> You can permanently delete your account and associated data directly using the <em>Delete my account</em> flow in the <em>Your data</em> section of your <a href={resolve('/agent/settings')}>profile settings</a>. This deletes your account, badge progress, connected IITC devices, authored IITC plugins and versions, and bug reports, comments, and upvotes. For Mediagress, attribution is only removed automatically (with discovered Media items kept in the catalogue without attribution and your upload records deleted) for records linked to your account through verification; any other Mediagress uploads are handled by request via <a href="mailto:help@ingress.plus">help@ingress.plus</a>.</li>
     </ul>
+    <p>Self-service data exports and account deletion apply to the live application database and do not include or
+      remove server logs, backups, or third-party copies. Server logs (which include IP addresses) are kept for
+      3 days, and automated database backups are kept for 7 days, so deleted data can remain in backups for up to
+      7 days after deletion. Copies already sent to or processed by third-party services (such as Telegram
+      notifications, Mailjet email delivery, and Cloudflare network and security logs) are governed by their own
+      retention policies.</p>
 
     <h2>4. Contact</h2>
     <p>If you have any questions about this Privacy Policy or would like to exercise your rights,

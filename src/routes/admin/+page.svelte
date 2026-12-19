@@ -1,9 +1,14 @@
 <script>
   import { tick } from 'svelte'
-  import { browser } from '$app/env'
   import { pbAdmin } from '#lib/pocketbase/admin.js'
   import { pb } from '#lib/pocketbase/index.js'
   import { authData } from '#lib/stores/index.js'
+  import {
+    isImpersonatingCurrentSession,
+    readImpersonation,
+    restoreImpersonation,
+    writeImpersonation as persistImpersonation
+  } from '#lib/impersonation.js'
   import { resolve } from '$app/paths'
   import { toast } from '@zerodevx/svelte-toast'
   import Callout from '#lib/components/Callout.svelte'
@@ -108,44 +113,23 @@
   // in the same browser) - that's the point of "become this user".
   const IMPERSONATE_DURATION_SECONDS = 30 * 60
 
-  // Persisted (not just in-memory) so the "currently impersonating" state
-  // and the way back to the admin's own account survive navigating away
-  // to actually browse as the impersonated user, and page reloads.
-  const IMPERSONATION_STORAGE_KEY = 'ip_impersonation_prior_session'
-
-  const readImpersonation = () => {
-    if (!browser) return null
-    try {
-      const raw = localStorage.getItem(IMPERSONATION_STORAGE_KEY)
-      return raw ? JSON.parse(raw) : null
-    } catch {
-      return null
-    }
-  }
-
   const writeImpersonation = (state) => {
-    if (browser) {
-      if (state) {
-        localStorage.setItem(IMPERSONATION_STORAGE_KEY, JSON.stringify(state))
-      } else {
-        localStorage.removeItem(IMPERSONATION_STORAGE_KEY)
-      }
-    }
+    persistImpersonation(state)
     impersonation = state
   }
 
-  // { username, priorToken, priorRecord } while impersonating, else null.
+  // { userId, username, priorToken, priorRecord } while impersonating, else null.
   // priorToken/priorRecord are null if there was nothing to return to.
   let impersonation = $state(readImpersonation())
 
   $effect(() => {
-    return pb.authStore.onChange((token, record) => {
+    return pb.authStore.onChange(() => {
       // If the main session no longer matches what we think we're
       // impersonating - e.g. someone used the regular site's Logout
       // button, or the (non-refreshable) impersonation token expired on
       // its own - the stored marker is stale. Drop it rather than keep
       // showing an impersonation state that no longer reflects reality.
-      if (impersonation && (!pb.authStore.isValid || record?.username !== impersonation.username)) {
+      if (impersonation && !isImpersonatingCurrentSession(impersonation)) {
         writeImpersonation(null)
       }
     }, true)
@@ -192,7 +176,7 @@
       pb.authStore.save(impersonatedClient.authStore.token, impersonatedClient.authStore.record)
       authData.set(pb.authStore)
 
-      writeImpersonation({ username: user.username, priorToken, priorRecord })
+      writeImpersonation({ userId: user.id, username: user.username, priorToken, priorRecord })
     } catch (err) {
       console.error(err)
       impersonateError = `Could not impersonate ${user.username}.`
@@ -202,13 +186,8 @@
   }
 
   const stopImpersonating = () => {
-    if (impersonation?.priorToken) {
-      pb.authStore.save(impersonation.priorToken, impersonation.priorRecord)
-    } else {
-      pb.authStore.clear()
-    }
-    authData.set(pb.authStore)
-    writeImpersonation(null)
+    restoreImpersonation(impersonation)
+    impersonation = null
   }
 
   // Email campaigns. Targeting is a list of dynamically-added rules that
