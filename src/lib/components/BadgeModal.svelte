@@ -320,17 +320,22 @@
        space, so without this they cover the end of centered lines. Both
        sides, so centered text stays centered. */
     padding: 0 0.75em;
-  }
-  /* The section is pre-wrap for badge texts; here that would turn the
-     template's own indentation into blank lines. Only the paragraphs
-     (which may hold admin-typed newlines) keep it. */
-  .ai-status {
+    /* The section is pre-wrap for badge texts, which also rendered the
+       template's whitespace between the bars and paragraphs as a blank line
+       each (~25px), and that line kept hr/p margins from collapsing. Only
+       the paragraphs, which may hold admin-typed newlines, stay pre-wrap. */
     white-space: normal;
+  }
+  section .body p {
+    white-space: pre-wrap;
+  }
+  /* Collapses with the paragraphs' 1em, so this alone sets the gap. */
+  section .body > hr {
+    margin-block: 1.6em;
+  }
+  .ai-status {
     /* Breathing room above Done when the details are collapsed. */
     padding-bottom: 0.75em;
-  }
-  .ai-status p {
-    white-space: pre-wrap;
   }
   .ai-hint {
     display: flex;
