@@ -1,5 +1,5 @@
 <script>
-  import { onDestroy } from 'svelte'
+  import { onDestroy, tick } from 'svelte'
   import { pb } from '#lib/pocketbase/index.js'
   import { authData } from '#lib/stores/index.js'
   import { featureFlags } from '#lib/featureFlags.js'
@@ -52,7 +52,7 @@
     'Glowing Username has been disabled!')
 
   $effect(() => {
-    if (browser && $authData.isValid === false) goto(resolve('/'))
+    if (browser && $authData.isValid === false) goto(resolve('/')).catch(() => {})
   })
 
   // $derived (not $state) so this re-syncs once $authData actually resolves
@@ -149,7 +149,10 @@
   let authoredPlugins = $state([])
   let pluginLoadFailed = $state(false)
   let hasLinkedPlayer = $state(false)
+  let playersLoadFailed = $state(false)
   let deletingAccount = $state(false)
+  let deleteTriggerEl = $state(null)
+  let deleteConfirmInputEl = $state(null)
 
   let deleteLockTimer = null
   let deleteLoadSeq = 0
@@ -160,6 +163,7 @@
   const canConfirmDelete = $derived(
     !deleteConfirmLocked &&
     !loadingDeleteDetails &&
+    !pluginLoadFailed &&
     !deletingAccount &&
     confirmMatches &&
     (authoredPlugins.length === 0 || acknowledgeDeletePlugins)
@@ -173,6 +177,7 @@
     authoredPlugins = []
     pluginLoadFailed = false
     hasLinkedPlayer = false
+    playersLoadFailed = false
 
     const [pluginsResult, playersResult] = await Promise.allSettled([
       pb.collection('iitc_plugins').getFullList({
@@ -196,12 +201,13 @@
       hasLinkedPlayer = playersResult.value.length > 0
     } else if (playersResult.reason?.status !== 404) {
       console.error('Could not load linked Mediagress players:', playersResult.reason)
+      playersLoadFailed = true
     }
 
     loadingDeleteDetails = false
   }
 
-  const openDeleteConfirm = () => {
+  const openDeleteConfirm = async () => {
     showDeleteConfirm = true
     deleteConfirmInput = ''
     acknowledgeDeletePlugins = false
@@ -212,9 +218,11 @@
       deleteLockTimer = null
     }, 1000) // Delay to avoid misclick, matching the un-verify confirm above
     loadDeleteDetails()
+    await tick()
+    deleteConfirmInputEl?.focus()
   }
 
-  const closeDeleteConfirm = () => {
+  const closeDeleteConfirm = async () => {
     showDeleteConfirm = false
     deleteConfirmInput = ''
     acknowledgeDeletePlugins = false
@@ -224,11 +232,17 @@
       deleteLockTimer = null
     }
     deleteConfirmLocked = false
+    await tick()
+    deleteTriggerEl?.focus()
   }
 
   const handleDeleteAccount = async () => {
     if (!canConfirmDelete) return
     deletingAccount = true
+    // Scope try/catch strictly to the API request: once the server confirms
+    // deletion, pb.authStore.clear() triggers the signed-out $effect redirect
+    // and can abort a concurrent goto(), which must never be misreported as
+    // "Nothing was changed".
     try {
       await pb.send('/api/gdpr/delete', {
         method: 'POST',
@@ -237,19 +251,6 @@
           deletePlugins: authoredPlugins.length > 0 ? acknowledgeDeletePlugins : false
         }
       })
-      // Restore an active admin impersonation session BEFORE/INSTEAD of
-      // clearing pb.authStore so the admin ends up signed back in as
-      // themselves. For a normal user, pb.authStore.clear() triggers
-      // Header.svelte's onChange listener, which resets authData/ownedBadges.
-      const wasImpersonating = restoreImpersonation()
-      if (!wasImpersonating) {
-        pb.authStore.clear()
-      }
-      const successMessage = wasImpersonating && pb.authStore.isValid
-        ? 'Account deleted. Restored your previous session.'
-        : 'Your account has been permanently deleted.'
-      toast.push(successMessage, { classes: ['successToast'] })
-      await goto(resolve('/'))
     } catch (err) {
       console.error('Account deletion error:', err)
       const code = err?.response?.error
@@ -264,7 +265,22 @@
         toast.push('Could not delete your account. Nothing was changed; please try again later.', { classes: ['errorToast'] })
       }
       deletingAccount = false
+      return
     }
+
+    // Restore an active admin impersonation session BEFORE/INSTEAD of
+    // clearing pb.authStore so the admin ends up signed back in as
+    // themselves. For a normal user, pb.authStore.clear() triggers
+    // Header.svelte's onChange listener, which resets authData/ownedBadges.
+    const wasImpersonating = restoreImpersonation()
+    if (!wasImpersonating) {
+      pb.authStore.clear()
+    }
+    const successMessage = wasImpersonating && pb.authStore.isValid
+      ? 'Account deleted. Restored your previous session.'
+      : 'Your account has been permanently deleted.'
+    toast.push(successMessage, { classes: ['successToast'] })
+    goto(resolve('/')).catch(() => {})
   }
 
   onDestroy(() => {
@@ -477,14 +493,17 @@
               <p class="explanation">
                 Deleting your account permanently removes your profile, saved stat-import API keys, linked OAuth sign-in,
                 badge progress, connected IITC devices, any IITC plugins you authored, and bug reports, comments, and upvotes you submitted.
-                Mediagress attribution is only removed automatically for records linked to your account through verification;
-                any other uploads are handled by request via <a href="mailto:help@ingress.plus">help@ingress.plus</a>.
               </p>
 
               {#if loadingDeleteDetails}
-                <p class="explanation">Checking your authored plugins and Mediagress link…</p>
+                <p class="explanation" role="status" aria-live="polite">Checking your authored plugins and Mediagress link…</p>
               {:else}
-                {#if hasLinkedPlayer}
+                {#if playersLoadFailed}
+                  <p class="explanation" role="status" aria-live="polite">
+                    Could not check whether your account is linked to Mediagress.
+                    <button type="button" class="link-button" onclick={loadDeleteDetails} disabled={loadingDeleteDetails}>Retry</button>
+                  </p>
+                {:else if hasLinkedPlayer}
                   <p class="explanation">
                     Your account is linked to Mediagress. Your Mediagress data will be handled automatically:
                     Media you discovered first will remain in the catalogue with your attribution removed, and your upload records will be deleted.
@@ -514,8 +533,9 @@
                     </label>
                   </div>
                 {:else if pluginLoadFailed}
-                  <p class="explanation">
-                    Could not check whether you author any IITC plugins. If you do, deletion will be blocked until we can load them.
+                  <p class="explanation" role="status" aria-live="polite">
+                    Could not check whether you author any IITC plugins. Deletion is disabled until we can load them.
+                    <button type="button" class="link-button" onclick={loadDeleteDetails} disabled={loadingDeleteDetails}>Retry</button>
                   </p>
                 {/if}
               {/if}
@@ -525,6 +545,7 @@
                   Type your {deleteConfirmLabel} (<code>{deleteConfirmTarget}</code>) to confirm
                 </label>
                 <input
+                  bind:this={deleteConfirmInputEl}
                   id="delete-account-confirm"
                   type="text"
                   autocomplete="off"
@@ -556,7 +577,7 @@
             </div>
           {:else}
             <div class="data-controls">
-              <button type="button" class="danger-button" onclick={openDeleteConfirm}>Delete my account</button>
+              <button bind:this={deleteTriggerEl} type="button" class="danger-button" onclick={openDeleteConfirm}>Delete my account</button>
             </div>
           {/if}
         </div>
@@ -672,6 +693,16 @@
   }
   div.card p.explanation a {
     text-decoration: underline;
+  }
+  button.link-button {
+    color: #fff;
+    font-size: inherit;
+    text-decoration: underline;
+    cursor: pointer;
+  }
+  button.link-button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
   }
   div.plugin-delete-box {
     display: flex;
