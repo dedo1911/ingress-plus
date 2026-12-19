@@ -62,7 +62,7 @@
     </p>
     {#if isLoggedIn}
       <div class="user-progress">
-        <span class="progress-item" class:visited-complete={counterState.visitedComplete}>
+        <span class="progress-item" class:complete={counterState.visitedComplete}>
           <img src="/images/nl1331/icon_visited.png" alt="" class="counter-icon icon-visited" />
           {#if counterState.showCounts}
             Visited {progress.portalsVisited}/{portalCount}
@@ -70,7 +70,7 @@
             Visited<span class="sr-only">: {counterState.visitedComplete ? 'yes' : 'no'}</span>
           {/if}
         </span>
-        <span class="progress-item" class:captured-complete={counterState.capturedComplete}>
+        <span class="progress-item" class:complete={counterState.capturedComplete}>
           <img src="/images/nl1331/icon_captured.png" alt="" class="counter-icon icon-captured" />
           {#if counterState.showCounts}
             Captured {progress.portalsCaptured}/{portalCount}
@@ -211,11 +211,8 @@
     gap: 0.25em;
     white-space: nowrap;
   }
-  .progress-item.visited-complete {
+  .progress-item.complete {
     color: var(--color-nl1331-visited);
-  }
-  .progress-item.captured-complete {
-    color: var(--color-nl1331-captured);
   }
   .counter-icon {
     width: auto;
