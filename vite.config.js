@@ -13,8 +13,10 @@ export default defineConfig({
         changeOrigin: true,
         secure: false,
       },
+      // PB_DEV_URL points dev at a local backend (e.g. http://127.0.0.1:8090)
+      // instead of live production data.
       '/api': {
-        target: 'https://ingress.plus',
+        target: process.env.PB_DEV_URL || 'https://ingress.plus',
         changeOrigin: true,
         secure: false,
       },
