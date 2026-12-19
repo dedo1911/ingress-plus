@@ -207,13 +207,13 @@
      fill density: visited (65x65 starburst) and captured (72x86 spire) are
      sparse, while portalkey (116x46, 2.5:1) is wide and solid. */
   .icon-visited {
-    height: 1.45em;
+    height: 1.15em;
   }
   .icon-captured {
-    height: 1.55em;
+    height: 1.25em;
   }
   .icon-keys {
-    height: 0.8em;
+    height: 0.65em;
   }
 
   .sr-only {
