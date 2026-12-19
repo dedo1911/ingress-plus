@@ -12,14 +12,15 @@ export async function load ({ fetch, parent }) {
   }
 
   try {
-    const [portals, counts] = await Promise.all([
+    const [portals, counts, letterCounts] = await Promise.all([
       pb.collection('nl1331_portals').getFullList({ fetch }),
-      pb.collection('nl1331_counts').getFullList({ fetch })
+      pb.collection('nl1331_counts').getFullList({ fetch }),
+      pb.collection('nl1331_letter_counts').getFullList({ fetch })
     ])
     // Returned rather than written into a store: this load also runs on the
     // server, where module-level stores are shared by every concurrent SSR
     // request.
-    return { portals, counts }
+    return { portals, counts, letterCounts }
   } catch (err) {
     throwLoadError(err)
   }
