@@ -41,6 +41,13 @@
             <p><img src="/images/event.svg" alt="Events" /> Events</p>
         </div>
     </a>
+    {#if $featureFlags.NL1331_TRACKER_ENABLED}
+        <a class="hero hero-left hero-nl1331" href={resolve('/nl1331')}>
+            <div style="background-image: url('/images/events/nl1331.png');">
+                <p><img src="/images/events/nl1331.png" alt="NL-1331" /> NL-1331</p>
+            </div>
+        </a>
+    {/if}
     {#if $featureFlags.BUG_REPORTS_ENABLED}
         <a class="hero hero-left" href={resolve('/bugs')}>
             <div style="background-image: url('/images/hero_images/cat_bug_tracker.jpg');">
@@ -87,6 +94,14 @@
     .hero-right div {
         justify-content: flex-end;
         background-position: left;
+    }
+    .hero-nl1331 div {
+        background-color: rgba(14, 11, 28, 0.9);
+        background-size: auto 85%;
+        background-position: right 2em center;
+    }
+    .hero-nl1331 div:hover {
+        background-size: auto 95%;
     }
     .hero p {
         font-size: 2em;
