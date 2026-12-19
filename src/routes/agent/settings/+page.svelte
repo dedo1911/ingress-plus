@@ -1,6 +1,9 @@
 <script>
+  import { onDestroy } from 'svelte'
+  import { pb } from '#lib/pocketbase/index.js'
   import { authData } from '#lib/stores/index.js'
   import { featureFlags } from '#lib/featureFlags.js'
+  import { restoreImpersonation } from '#lib/impersonation.js'
   import { updateOwnUser, usernameErrorMessage } from '#lib/user.js'
   import { toast } from '@zerodevx/svelte-toast'
   import AgentName from '#lib/components/AgentName.svelte'
@@ -99,6 +102,174 @@
       disableConfirmButton = false
     }, 1000) // Delay to avoid misclick
   }
+
+  let exportingData = $state(false)
+
+  const handleExportData = async () => {
+    exportingData = true
+    try {
+      // pb.send already parses the JSON response; re-serialise it into a Blob
+      // so the browser saves it as a file with a stable client-side name.
+      const data = await pb.send('/api/gdpr/export', { method: 'GET' })
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
+      const today = new Date().toISOString().slice(0, 10)
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = `ingress-plus-export-${today}.json`
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      setTimeout(() => URL.revokeObjectURL(url), 1000)
+      toast.push('Your data export has been downloaded.', { classes: ['successToast'] })
+    } catch (err) {
+      console.error('Data export error:', err)
+      const msg = err?.status === 429
+        ? 'Too many export requests. Please wait a bit and try again.'
+        : 'Could not export your data. Please try again later.'
+      toast.push(msg, { classes: ['errorToast'] })
+    } finally {
+      exportingData = false
+    }
+  }
+
+  // Matches the backend contract: require the exact current username, or the
+  // account email if no username has been set yet. Read raw fields rather than
+  // the display fallbacks ('NONE' / 'UNKNOWN') above.
+  const rawUsername = $derived($authData?.baseModel?.username || '')
+  const rawEmail = $derived($authData?.baseModel?.email || '')
+  const deleteConfirmTarget = $derived(rawUsername || rawEmail)
+  const deleteConfirmLabel = $derived(rawUsername ? 'username' : 'email address')
+
+  let showDeleteConfirm = $state(false)
+  let deleteConfirmLocked = $state(false)
+  let deleteConfirmInput = $state('')
+  let acknowledgeDeletePlugins = $state(false)
+  let loadingDeleteDetails = $state(false)
+  let authoredPlugins = $state([])
+  let pluginLoadFailed = $state(false)
+  let hasLinkedPlayer = $state(false)
+  let deletingAccount = $state(false)
+
+  let deleteLockTimer = null
+  let deleteLoadSeq = 0
+
+  const confirmMatches = $derived(
+    deleteConfirmTarget !== '' && deleteConfirmInput === deleteConfirmTarget
+  )
+  const canConfirmDelete = $derived(
+    !deleteConfirmLocked &&
+    !loadingDeleteDetails &&
+    !deletingAccount &&
+    confirmMatches &&
+    (authoredPlugins.length === 0 || acknowledgeDeletePlugins)
+  )
+
+  const loadDeleteDetails = async () => {
+    const uid = $authData?.baseModel?.id
+    if (!uid) return
+    const seq = ++deleteLoadSeq
+    loadingDeleteDetails = true
+    authoredPlugins = []
+    pluginLoadFailed = false
+    hasLinkedPlayer = false
+
+    const [pluginsResult, playersResult] = await Promise.allSettled([
+      pb.collection('iitc_plugins').getFullList({
+        filter: pb.filter('author = {:uid}', { uid }),
+        sort: 'name',
+        requestKey: null
+      }),
+      pb.collection('players').getFullList({ requestKey: null })
+    ])
+
+    if (seq !== deleteLoadSeq) return
+
+    if (pluginsResult.status === 'fulfilled') {
+      authoredPlugins = pluginsResult.value
+    } else if (pluginsResult.reason?.status !== 404) {
+      console.error('Could not load authored IITC plugins:', pluginsResult.reason)
+      pluginLoadFailed = true
+    }
+
+    if (playersResult.status === 'fulfilled') {
+      hasLinkedPlayer = playersResult.value.length > 0
+    } else if (playersResult.reason?.status !== 404) {
+      console.error('Could not load linked Mediagress players:', playersResult.reason)
+    }
+
+    loadingDeleteDetails = false
+  }
+
+  const openDeleteConfirm = () => {
+    showDeleteConfirm = true
+    deleteConfirmInput = ''
+    acknowledgeDeletePlugins = false
+    deleteConfirmLocked = true
+    if (deleteLockTimer) clearTimeout(deleteLockTimer)
+    deleteLockTimer = setTimeout(() => {
+      deleteConfirmLocked = false
+      deleteLockTimer = null
+    }, 1000) // Delay to avoid misclick, matching the un-verify confirm above
+    loadDeleteDetails()
+  }
+
+  const closeDeleteConfirm = () => {
+    showDeleteConfirm = false
+    deleteConfirmInput = ''
+    acknowledgeDeletePlugins = false
+    deleteLoadSeq += 1
+    if (deleteLockTimer) {
+      clearTimeout(deleteLockTimer)
+      deleteLockTimer = null
+    }
+    deleteConfirmLocked = false
+  }
+
+  const handleDeleteAccount = async () => {
+    if (!canConfirmDelete) return
+    deletingAccount = true
+    try {
+      await pb.send('/api/gdpr/delete', {
+        method: 'POST',
+        body: {
+          confirm: deleteConfirmInput,
+          deletePlugins: authoredPlugins.length > 0 ? acknowledgeDeletePlugins : false
+        }
+      })
+      // Restore an active admin impersonation session BEFORE/INSTEAD of
+      // clearing pb.authStore so the admin ends up signed back in as
+      // themselves. For a normal user, pb.authStore.clear() triggers
+      // Header.svelte's onChange listener, which resets authData/ownedBadges.
+      const wasImpersonating = restoreImpersonation()
+      if (!wasImpersonating) {
+        pb.authStore.clear()
+      }
+      const successMessage = wasImpersonating && pb.authStore.isValid
+        ? 'Account deleted. Restored your previous session.'
+        : 'Your account has been permanently deleted.'
+      toast.push(successMessage, { classes: ['successToast'] })
+      await goto(resolve('/'))
+    } catch (err) {
+      console.error('Account deletion error:', err)
+      const code = err?.response?.error
+      if (code === 'confirm_mismatch') {
+        toast.push(`Confirmation did not match your ${deleteConfirmLabel}. Please check the spelling and try again.`, { classes: ['errorToast'] })
+      } else if (code === 'plugins_not_acknowledged') {
+        toast.push('Please acknowledge that your authored IITC plugins will be deleted before continuing.', { classes: ['errorToast'] })
+        loadDeleteDetails()
+      } else if (err?.status === 429) {
+        toast.push('Too many requests. Please wait a bit and try again.', { classes: ['errorToast'] })
+      } else {
+        toast.push('Could not delete your account. Nothing was changed; please try again later.', { classes: ['errorToast'] })
+      }
+      deletingAccount = false
+    }
+  }
+
+  onDestroy(() => {
+    if (deleteLockTimer) clearTimeout(deleteLockTimer)
+  })
 </script>
 
 <svelte:head>
@@ -273,6 +444,123 @@
         <p class="explanation">Want to go through the setup steps again? You can revisit the Onboarding anytime.</p>
         <button type="button" class="secondary-button" onclick={() => goto(resolve('/onboarding'))}>Return to Onboarding</button>
       </div>
+
+      <div class="card your-data">
+        <h3>Your data</h3>
+
+        <div class="data-subsection">
+          <p class="explanation">
+            Download a JSON copy of your Ingress Plus account data, including your profile, badge progress,
+            connected IITC devices, authored plugins metadata, linked Mediagress records, and bug reports.
+          </p>
+          <div class="data-controls">
+            <button
+              type="button"
+              class="secondary-button"
+              disabled={exportingData}
+              onclick={handleExportData}
+            >
+              {exportingData ? 'Preparing export…' : 'Download my data'}
+            </button>
+          </div>
+        </div>
+
+        <div class="data-subsection delete-subsection">
+          <p class="explanation">
+            Permanently delete your Ingress Plus account and associated data. This cannot be undone.
+          </p>
+          {#if showDeleteConfirm}
+            <div class="delete-confirm-box">
+              <p class="delete-warning">
+                This action is permanent and cannot be undone. Download a copy of your data above first if you want to keep it.
+              </p>
+              <p class="explanation">
+                Deleting your account permanently removes your profile, saved stat-import API keys, linked OAuth sign-in,
+                badge progress, connected IITC devices, any IITC plugins you authored, and bug reports, comments, and upvotes you submitted.
+                Mediagress attribution is only removed automatically for records linked to your account through verification;
+                any other uploads are handled by request via <a href="mailto:help@ingress.plus">help@ingress.plus</a>.
+              </p>
+
+              {#if loadingDeleteDetails}
+                <p class="explanation">Checking your authored plugins and Mediagress link…</p>
+              {:else}
+                {#if hasLinkedPlayer}
+                  <p class="explanation">
+                    Your account is linked to Mediagress. Your Mediagress data will be handled automatically:
+                    Media you discovered first will remain in the catalogue with your attribution removed, and your upload records will be deleted.
+                  </p>
+                {:else}
+                  <p class="explanation">
+                    To delete your Mediagress uploads, contact <a href="mailto:help@ingress.plus">help@ingress.plus</a>.
+                    {#if $featureFlags.VERIFICATION_ENABLED}
+                      You can also <a href={resolve('/verify')}>verify your account</a> to have your Mediagress data deleted automatically.
+                    {/if}
+                  </p>
+                {/if}
+
+                {#if authoredPlugins.length > 0}
+                  <div class="plugin-delete-box">
+                    <p class="delete-warning">
+                      The following IITC {authoredPlugins.length === 1 ? 'plugin' : 'plugins'} you authored (and all uploaded versions) will also be permanently deleted:
+                    </p>
+                    <ul class="plugin-list">
+                      {#each authoredPlugins as plugin (plugin.id)}
+                        <li>{plugin.name || plugin.slug}</li>
+                      {/each}
+                    </ul>
+                    <label class="plugin-ack-label">
+                      <input type="checkbox" bind:checked={acknowledgeDeletePlugins} disabled={deletingAccount} />
+                      <span>I understand that my authored IITC {authoredPlugins.length === 1 ? 'plugin' : 'plugins'} will be permanently deleted.</span>
+                    </label>
+                  </div>
+                {:else if pluginLoadFailed}
+                  <p class="explanation">
+                    Could not check whether you author any IITC plugins. If you do, deletion will be blocked until we can load them.
+                  </p>
+                {/if}
+              {/if}
+
+              <div class="field">
+                <label for="delete-account-confirm">
+                  Type your {deleteConfirmLabel} (<code>{deleteConfirmTarget}</code>) to confirm
+                </label>
+                <input
+                  id="delete-account-confirm"
+                  type="text"
+                  autocomplete="off"
+                  placeholder={deleteConfirmTarget}
+                  bind:value={deleteConfirmInput}
+                  disabled={deletingAccount}
+                />
+              </div>
+
+              <div class="unverify-controls">
+                <button
+                  type="button"
+                  class="danger-button"
+                  disabled={!canConfirmDelete}
+                  onclick={handleDeleteAccount}
+                  title={deleteConfirmLocked ? 'Please wait...' : 'Permanently delete your account'}
+                >
+                  {deletingAccount ? 'Deleting account…' : 'Permanently Delete Account'}
+                </button>
+                <button
+                  type="button"
+                  class="secondary-button"
+                  disabled={deletingAccount}
+                  onclick={closeDeleteConfirm}
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          {:else}
+            <div class="data-controls">
+              <button type="button" class="danger-button" onclick={openDeleteConfirm}>Delete my account</button>
+            </div>
+          {/if}
+        </div>
+      </div>
     </div>
   {:else}
     <p style="margin-top:2em;">
@@ -349,6 +637,65 @@
   }
   div.card.verification {
     border-left: 4px solid #e07b54;
+  }
+  div.card.your-data {
+    grid-column: 1 / -1;
+  }
+  div.data-subsection {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75em;
+  }
+  div.delete-subsection {
+    padding-top: 1em;
+    border-top: 1px solid rgba(255, 255, 255, 0.12);
+  }
+  div.data-controls {
+    display: flex;
+    align-items: center;
+    gap: 1em;
+    flex-wrap: wrap;
+  }
+  div.delete-confirm-box {
+    display: flex;
+    flex-direction: column;
+    gap: 0.85em;
+    padding: 0.9em;
+    border: 1px solid rgba(224, 123, 84, 0.45);
+    border-left: 4px solid #e07b54;
+    border-radius: 6px;
+    background: rgba(224, 123, 84, 0.06);
+  }
+  p.delete-warning {
+    color: #e07b54;
+    font-weight: bold;
+  }
+  div.card p.explanation a {
+    text-decoration: underline;
+  }
+  div.plugin-delete-box {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5em;
+    padding: 0.75em;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 6px;
+    background: rgba(0, 0, 0, 0.2);
+  }
+  ul.plugin-list {
+    margin: 0;
+    padding-left: 1.25em;
+  }
+  label.plugin-ack-label {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.5em;
+    cursor: pointer;
+    font-size: 0.9em;
+  }
+  label.plugin-ack-label input[type=checkbox] {
+    margin-top: 0.2em;
+    cursor: pointer;
   }
   div.card h3 {
     margin: 0;
