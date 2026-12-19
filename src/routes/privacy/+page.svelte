@@ -36,6 +36,7 @@
         <li>Display name</li>
         <li>OAuth provider name and provider user ID</li>
     </ul>
+    <p>We also store login-origin records (a device/browser fingerprint for each sign-in) for account security; these are included in your data export.</p>
     <p>Additionally, if set by the user:</p>
     <ul>
         <li>Agent name</li>
