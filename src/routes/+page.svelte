@@ -1,6 +1,8 @@
 <script>
   import { resolve } from '$app/paths'
   import { featureFlags } from '#lib/featureFlags.js'
+
+  const nl1331On = $derived(!!$featureFlags.NL1331_TRACKER_ENABLED)
 </script>
 
 <svelte:head>
@@ -31,25 +33,27 @@
             <p><img src="/images/mediagress.png" alt="Mediagress" /> Mediagress</p>
         </div>
     </a>
-    <a class="hero hero-left" href={resolve('/tools')}>
-        <div style="background-image: url('/images/hero_images/cat_cmu-calc.png');">
-            <p><img src="/images/tools.svg" alt="Resources" /> Tools</p>
-        </div>
-    </a>
-    <a class="hero hero-right" href={resolve('/events')}>
-        <div style="background-image: url('/images/hero_images/cat_events.png');">
-            <p><img src="/images/event.svg" alt="Events" /> Events</p>
-        </div>
-    </a>
-    {#if $featureFlags.NL1331_TRACKER_ENABLED}
-        <a class="hero hero-left hero-nl1331" href={resolve('/nl1331')}>
-            <div style="background-image: url('/images/nl1331/nl1331_badge.png');">
+    {#if nl1331On}
+        <a class="hero hero-left" href={resolve('/nl1331')}>
+            <div style="background-image: url('/images/hero_images/cat_nl1331.png');">
                 <p><img src="/images/nl1331/nl1331_badge.png" alt="NL-1331" /> NL-1331</p>
             </div>
         </a>
     {/if}
+    <!-- Flip left/right for tiles after NL-1331 when the flag is off so
+         alternation stays intact in both flag states. -->
+    <a class="hero {nl1331On ? 'hero-right' : 'hero-left'}" href={resolve('/events')}>
+        <div style="background-image: url('/images/hero_images/cat_events.png');">
+            <p><img src="/images/event.svg" alt="Events" /> Events</p>
+        </div>
+    </a>
+    <a class="hero {nl1331On ? 'hero-left' : 'hero-right'}" href={resolve('/tools')}>
+        <div style="background-image: url('/images/hero_images/cat_cmu-calc.png');">
+            <p><img src="/images/tools.svg" alt="Resources" /> Tools</p>
+        </div>
+    </a>
     {#if $featureFlags.BUG_REPORTS_ENABLED}
-        <a class="hero hero-left" href={resolve('/bugs')}>
+        <a class="hero {nl1331On ? 'hero-right' : 'hero-left'}" href={resolve('/bugs')}>
             <div style="background-image: url('/images/hero_images/cat_bug_tracker.jpg');">
                 <p><img src="/images/bugs.svg" alt="Bug Tracker" /> Bug Tracker</p>
             </div>
@@ -94,14 +98,6 @@
     .hero-right div {
         justify-content: flex-end;
         background-position: left;
-    }
-    .hero-nl1331 div {
-        background-color: rgba(14, 11, 28, 0.9);
-        background-size: auto 85%;
-        background-position: right 2em center;
-    }
-    .hero-nl1331 div:hover {
-        background-size: auto 95%;
     }
     .hero p {
         font-size: 2em;
