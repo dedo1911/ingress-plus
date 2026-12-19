@@ -315,7 +315,7 @@
 
     <details class="portals-details">
       <summary>
-        <span class="summary-title">Edit individual Portals</span>
+        <span class="summary-title">View individual Portals</span>
         {#if isLoggedIn}
           <span class="summary-stats">
             Visited {progress.portalsVisited}/{portalCount} &middot; Captured {progress.portalsCaptured}/{portalCount}

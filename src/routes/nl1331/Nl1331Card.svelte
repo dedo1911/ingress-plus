@@ -1,6 +1,10 @@
 <script>
   import { pb } from '#lib/pocketbase/index.js'
-  import { isVisitedStatus, isCapturedStatus } from '#lib/nl1331.js'
+  import {
+    isVisitedStatus,
+    isCapturedStatus,
+    getCardCounterState
+  } from '#lib/nl1331.js'
 
   const {
     group,
@@ -19,6 +23,7 @@
   const effectiveStatus = $derived(isLoggedIn ? progress.effectiveStatus : 'none')
   const isMarked = $derived(isVisitedStatus(effectiveStatus))
   const isCaptured = $derived(isCapturedStatus(effectiveStatus))
+  const counterState = $derived(getCardCounterState(progress, portalCount))
 </script>
 
 <button type="button" class="portal-card" onclick={onOpen}>
@@ -57,13 +62,21 @@
     </p>
     {#if isLoggedIn}
       <div class="user-progress">
-        <span class="progress-item">
+        <span class="progress-item" class:complete={counterState.visitedComplete}>
           <img src="/images/nl1331/icon_visited.png" alt="" class="counter-icon icon-visited" />
-          Visited {progress.portalsVisited}/{portalCount}
+          {#if counterState.showCounts}
+            Visited {progress.portalsVisited}/{portalCount}
+          {:else}
+            Visited<span class="sr-only">: {counterState.visitedComplete ? 'yes' : 'no'}</span>
+          {/if}
         </span>
-        <span class="progress-item">
+        <span class="progress-item" class:complete={counterState.capturedComplete}>
           <img src="/images/nl1331/icon_captured.png" alt="" class="counter-icon icon-captured" />
-          Captured {progress.portalsCaptured}/{portalCount}
+          {#if counterState.showCounts}
+            Captured {progress.portalsCaptured}/{portalCount}
+          {:else}
+            Captured<span class="sr-only">: {counterState.capturedComplete ? 'yes' : 'no'}</span>
+          {/if}
         </span>
         <span class="progress-item">
           <img src="/images/nl1331/icon_portalkey.png" alt="" class="counter-icon icon-keys" />
@@ -197,6 +210,9 @@
     align-items: center;
     gap: 0.25em;
     white-space: nowrap;
+  }
+  .progress-item.complete {
+    color: var(--color-faction-enlightened);
   }
   .counter-icon {
     width: auto;
