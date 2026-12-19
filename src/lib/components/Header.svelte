@@ -119,7 +119,7 @@
     {#if $featureFlags.NL1331_TRACKER_ENABLED}
       <a href={resolve('/nl1331')}>
         <li class="{pathname === '/nl1331' ? 'active' : ''}">
-          <img src="/images/events/nl1331.png" alt="NL-1331" /> NL-1331
+          <img src="/images/nl1331/nl1331_badge.png" alt="NL-1331" /> NL-1331
         </li>
       </a>
     {/if}

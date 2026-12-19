@@ -43,8 +43,8 @@
     </a>
     {#if $featureFlags.NL1331_TRACKER_ENABLED}
         <a class="hero hero-left hero-nl1331" href={resolve('/nl1331')}>
-            <div style="background-image: url('/images/events/nl1331.png');">
-                <p><img src="/images/events/nl1331.png" alt="NL-1331" /> NL-1331</p>
+            <div style="background-image: url('/images/nl1331/nl1331_badge.png');">
+                <p><img src="/images/nl1331/nl1331_badge.png" alt="NL-1331" /> NL-1331</p>
             </div>
         </a>
     {/if}
