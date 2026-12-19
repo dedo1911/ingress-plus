@@ -43,23 +43,32 @@
       </span>
       <span class="sr-only">{isCaptured ? 'Captured' : 'Visited'}</span>
     {/if}
-    <span class="portal-count" title="{portalCount} unique {portalCount === 1 ? 'portal' : 'portals'}">
+    <span class="portal-count" title="{portalCount} unique {portalCount === 1 ? 'Portal' : 'Portals'}">
       <img src="/images/location.svg" alt="" aria-hidden="true" />
       <span>{portalCount}</span>
-      <span class="sr-only">unique {portalCount === 1 ? 'portal' : 'portals'}</span>
+      <span class="sr-only">unique {portalCount === 1 ? 'Portal' : 'Portals'}</span>
     </span>
   </div>
 
   <div class="info">
     <h2>{group.name}</h2>
     <p class="public-counts">
-      {publicCounts.visited} {publicCounts.visited === 1 ? 'agent' : 'agents'} visited / {publicCounts.captured} captured
+      {publicCounts.visited} {publicCounts.visited === 1 ? 'Agent' : 'Agents'} visited / {publicCounts.captured} captured
     </p>
     {#if isLoggedIn}
       <div class="user-progress">
-        <span>Portals {progress.portalsVisited}/{portalCount}</span>
-        <span>Captured {progress.portalsCaptured}/{portalCount}</span>
-        <span>Keys {progress.totalKeys}</span>
+        <span class="progress-item">
+          <img src="/images/nl1331/icon_visited.png" alt="" class="counter-icon" />
+          Visited {progress.portalsVisited}/{portalCount}
+        </span>
+        <span class="progress-item">
+          <img src="/images/nl1331/icon_captured.png" alt="" class="counter-icon" />
+          Captured {progress.portalsCaptured}/{portalCount}
+        </span>
+        <span class="progress-item">
+          <img src="/images/nl1331/icon_portalkey.png" alt="" class="counter-icon" />
+          Keys {progress.totalKeys}
+        </span>
       </div>
     {/if}
   </div>
@@ -180,6 +189,17 @@
     border-top: 1px solid rgba(255, 255, 255, 0.12);
     font-size: 0.85em;
     color: #fff;
+  }
+  .progress-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3em;
+  }
+  .counter-icon {
+    height: 1em;
+    width: auto;
+    display: block;
+    flex-shrink: 0;
   }
 
   .sr-only {

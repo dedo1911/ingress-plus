@@ -340,11 +340,11 @@
     <div class="totals" aria-label="Overall NL-1331 progress">
       <div class="totals-primary">
         <div class="stat">
-          <span class="label">Letters Visited</span>
+          <span class="label">Vans Visited</span>
           <span class="value">{overallTotals.lettersVisited} / {overallTotals.totalLetters}</span>
         </div>
         <div class="stat">
-          <span class="label">Letters Captured</span>
+          <span class="label">Vans Captured</span>
           <span class="value">{overallTotals.lettersCaptured} / {overallTotals.totalLetters}</span>
         </div>
         <div class="stat">
@@ -353,7 +353,7 @@
         </div>
       </div>
       <p class="totals-secondary">
-        Individual portals visited: {overallTotals.portalsVisited} / {overallTotals.totalPortals}
+        Individual Portals visited: {overallTotals.portalsVisited} / {overallTotals.totalPortals}
         &middot; captured: {overallTotals.portalsCaptured} / {overallTotals.totalPortals}
       </p>
     </div>

@@ -8,6 +8,7 @@
   const KEY_DEBOUNCE_MS = 500
   const LETTER_KEY = 'letter'
   const PORTAL_PREFIX = 'portal:'
+  const STATUS_OPTIONS = ['none', 'visited', 'captured']
 
   let {
     showModal = $bindable(),
@@ -38,22 +39,22 @@
     if (portalFloorRank === 0) return ''
     const isCapturedFloor = progress.portalFloor === 'captured'
     const n = isCapturedFloor ? progress.portalsCaptured : progress.portalsVisited
-    const portalWord = n === 1 ? 'portal' : 'portals'
+    const portalWord = n === 1 ? 'Portal' : 'Portals'
     const pronoun = n === 1 ? 'it' : 'them'
     const verb = n === 1 ? 'is' : 'are'
 
-    // When portals are what's holding the letter up, warn that clearing them
-    // drops the letter back down because the dropdown can't re-save that same
-    // effective value onto user_nl_letters while it's already selected.
+    // When Portals are what's holding the Van up, warn that clearing them
+    // drops the Van back down because clicking the already-selected effective
+    // status doesn't write it onto user_nl_letters.
     if (STATUS_RANK[progress.letterStatus] < portalFloorRank) {
       const floorLabel = STATUS_LABEL[progress.portalFloor]
       const suffix = progress.letterStatus === 'none'
-        ? `Clearing ${pronoun} below will reset this letter unless you set it here afterwards.`
-        : `Clearing ${pronoun} below will lower this letter to ${STATUS_LABEL[progress.letterStatus]}.`
-      return `Marked ${floorLabel} because ${n} ${portalWord} of this letter ${verb} ${progress.portalFloor}. ${suffix}`
+        ? `Clearing ${pronoun} below will reset this Van unless you set it here afterwards.`
+        : `Clearing ${pronoun} below will lower this Van to ${STATUS_LABEL[progress.letterStatus]}.`
+      return `Marked ${floorLabel} because ${n} ${portalWord} of this Van ${verb} ${progress.portalFloor}. ${suffix}`
     }
 
-    return `${n} ${portalWord} of this letter ${verb} marked ${progress.portalFloor}; change ${pronoun} below to lower this.`
+    return `${n} ${portalWord} of this Van ${verb} marked ${progress.portalFloor}; change ${pronoun} below to lower this.`
   })
 
   // Optimistic drafts keyed by "letter" or "portal:<id>" while debouncing or
@@ -102,26 +103,33 @@
       ? draftKeys.get(fieldKey)
       : String(getCommittedKeys(fieldKey))
 
-  const handleStatusChange = async (fieldKey, event) => {
-    const selectEl = event.currentTarget
-    const next = selectEl.value
-
-    // The letter dropdown can never drop below what individual portals imply.
+  const applyStatusChange = async (fieldKey, next) => {
+    // The Van status can never drop below what individual Portals imply.
     if (fieldKey === LETTER_KEY && (STATUS_RANK[next] ?? 0) < portalFloorRank) {
-      selectEl.value = getCommittedStatus(fieldKey)
-      return
+      return false
     }
+    if (getStatusValue(fieldKey) === next) return true
 
     draftStatus.set(fieldKey, next)
 
     const ok = await saveField(fieldKey, { interaction_status: next })
     if (draftStatus.get(fieldKey) === next) {
       draftStatus.delete(fieldKey)
-      if (!ok) {
-        // Explicitly restore the DOM value in case the failure settled before
-        // Svelte flushed the optimistic draft.
-        selectEl.value = getCommittedStatus(fieldKey)
-      }
+    }
+    return ok
+  }
+
+  const handleStatusSelect = (fieldKey, next) => {
+    applyStatusChange(fieldKey, next)
+  }
+
+  const handleStatusChange = async (fieldKey, event) => {
+    const selectEl = event.currentTarget
+    const ok = await applyStatusChange(fieldKey, selectEl.value)
+    if (!ok) {
+      // Explicitly restore the DOM value in case the failure settled before
+      // Svelte flushed the optimistic draft.
+      selectEl.value = getCommittedStatus(fieldKey)
     }
   }
 
@@ -206,6 +214,7 @@
   })
 
   const letterKeysInvalid = $derived(isKeysInvalid(LETTER_KEY))
+  const letterStatusValue = $derived(getStatusValue(LETTER_KEY))
 </script>
 
 {#snippet keysInput(fieldKey, label, errorId, extraClass = '')}
@@ -242,10 +251,10 @@
       <div class="header-text">
         <h2>{group.name}</h2>
         <p class="subtitle">
-          {portalCount} unique {portalCount === 1 ? 'portal' : 'portals'} with this name
+          This Van is represented by {portalCount} unique {portalCount === 1 ? 'Portal' : 'Portals'}
         </p>
         <p class="public-summary">
-          {letterCounts.visited} {letterCounts.visited === 1 ? 'agent' : 'agents'} visited / {letterCounts.captured} captured
+          {letterCounts.visited} {letterCounts.visited === 1 ? 'Agent' : 'Agents'} visited / {letterCounts.captured} captured
         </p>
         {#if isLoggedIn}
           <div class="user-summary">
@@ -253,7 +262,7 @@
             <span>
               Total keys: <b>{progress.totalKeys}</b>
               {#if progress.portalKeys > 0}
-                <small class="key-breakdown">({progress.letterKeys} letter + {progress.portalKeys} portal)</small>
+                <small class="key-breakdown">({progress.letterKeys} Van + {progress.portalKeys} Portal)</small>
               {/if}
             </span>
           </div>
@@ -269,21 +278,25 @@
           <p class="loading-note">Loading your progress…</p>
         {/if}
         <div class="letter-controls-row">
-          <label class="control-field">
-            <span>Status</span>
-            <select
-              disabled={controlsDisabled}
-              aria-label="Letter status for {group.name}"
-              value={getStatusValue(LETTER_KEY)}
-              onchange={(e) => handleStatusChange(LETTER_KEY, e)}
-            >
-              <option value="none" disabled={portalFloorRank > STATUS_RANK.none}>Not Visited</option>
-              <option value="visited" disabled={portalFloorRank > STATUS_RANK.visited}>Visited</option>
-              <option value="captured">Captured</option>
-            </select>
-          </label>
+          <div class="status-segmented" role="group" aria-label="Van status for {group.name}">
+            {#each STATUS_OPTIONS as status (status)}
+              {@const selected = letterStatusValue === status}
+              <button
+                type="button"
+                class="segment-btn"
+                class:active={selected}
+                class:visited={status === 'visited'}
+                class:captured={status === 'captured'}
+                aria-pressed={selected}
+                disabled={controlsDisabled || STATUS_RANK[status] < portalFloorRank}
+                onclick={() => handleStatusSelect(LETTER_KEY, status)}
+              >
+                {STATUS_LABEL[status]}
+              </button>
+            {/each}
+          </div>
 
-          {@render keysInput(LETTER_KEY, `Letter-level keys held for ${group.name}`, 'keys-error-letter', 'control-field')}
+          {@render keysInput(LETTER_KEY, `Van-level keys held for ${group.name}`, 'keys-error-letter', 'control-field')}
         </div>
 
         {#if letterKeysInvalid}
@@ -302,7 +315,7 @@
 
     <details class="portals-details">
       <summary>
-        <span class="summary-title">Edit individual portals</span>
+        <span class="summary-title">Edit individual Portals</span>
         {#if isLoggedIn}
           <span class="summary-stats">
             Visited {progress.portalsVisited}/{portalCount} &middot; Captured {progress.portalsCaptured}/{portalCount}
@@ -310,7 +323,7 @@
         {/if}
       </summary>
 
-      <!-- Only the portal list scrolls so the header, letter controls, and Done
+      <!-- Only the Portal list scrolls so the header, Van controls, and Done
            button stay reachable on smaller viewports (e.g. NL-1331S with 10). -->
       <ul class="portal-list">
         {#each group.portals as portal (portal.id)}
@@ -321,7 +334,7 @@
             <div class="portal-meta">
               <code class="guid">{portal.portal_guid}</code>
               <span class="row-counts">
-                {counts.visited} {counts.visited === 1 ? 'agent' : 'agents'} visited / {counts.captured} captured
+                {counts.visited} {counts.visited === 1 ? 'Agent' : 'Agents'} visited / {counts.captured} captured
               </span>
             </div>
 
@@ -330,7 +343,7 @@
                 <div class="portal-controls">
                   <select
                     disabled={controlsDisabled}
-                    aria-label="Visit status for {portal.portal_guid}"
+                    aria-label="Visit status for Portal {portal.portal_guid}"
                     value={getStatusValue(fieldKey)}
                     onchange={(e) => handleStatusChange(fieldKey, e)}
                   >
@@ -339,7 +352,7 @@
                     <option value="captured">Captured</option>
                   </select>
 
-                  {@render keysInput(fieldKey, `Keys held for ${portal.portal_guid}`, `keys-error-${portal.id}`)}
+                  {@render keysInput(fieldKey, `Keys held for Portal ${portal.portal_guid}`, `keys-error-${portal.id}`)}
                 </div>
                 {#if keysInvalid}
                   <span class="keys-error" id="keys-error-{portal.id}" role="alert">
@@ -446,7 +459,48 @@
     color: #fff;
     font-size: 0.95em;
   }
-  .letter-controls select,
+  .status-segmented {
+    display: inline-flex;
+    border: 3px double #5e5a75;
+    border-radius: 8px;
+    overflow: hidden;
+    background: rgba(14, 11, 28, 0.9);
+  }
+  .segment-btn {
+    padding: 0.4em 0.9em;
+    color: rgba(255, 255, 255, 0.8);
+    font-size: 0.95em;
+    border-right: 1px solid rgba(94, 90, 117, 0.6);
+    transition: background 0.15s ease, color 0.15s ease;
+  }
+  .segment-btn:last-child {
+    border-right: none;
+  }
+  .segment-btn:hover:not(:disabled) {
+    background: rgba(149, 147, 195, 0.2);
+    color: #fff;
+  }
+  .segment-btn:focus-visible {
+    outline: 2px solid #9593c3;
+    outline-offset: -2px;
+  }
+  .segment-btn.active {
+    background: rgba(94, 90, 117, 0.85);
+    color: #fff;
+    font-weight: bold;
+  }
+  .segment-btn.active.visited {
+    background: rgba(0, 176, 86, 0.88);
+    color: #fff;
+  }
+  .segment-btn.active.captured {
+    background: rgba(255, 206, 0, 0.92);
+    color: #0e0b1c;
+  }
+  .segment-btn:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
   .letter-controls input[type='number'] {
     font-size: 1em;
     padding: 0.3em 0.55em;
@@ -592,6 +646,13 @@
     }
     .letter-controls-row {
       justify-content: space-between;
+    }
+    .status-segmented {
+      width: 100%;
+    }
+    .segment-btn {
+      flex: 1;
+      padding: 0.45em 0.5em;
     }
     .portal-row {
       flex-direction: column;
