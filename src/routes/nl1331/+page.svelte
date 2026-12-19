@@ -4,19 +4,18 @@
   import { toast } from '@zerodevx/svelte-toast'
   import { pb } from '#lib/pocketbase/index.js'
   import { authData } from '#lib/stores/index.js'
+  import {
+    normalizeStatus,
+    isVisitedStatus,
+    isCapturedStatus,
+    maxStatus
+  } from '#lib/nl1331.js'
   import Nl1331Card from './Nl1331Card.svelte'
   import Nl1331Modal from './Nl1331Modal.svelte'
 
   const { data } = $props()
 
   const isLoggedIn = $derived($authData.isValid === true)
-
-  const STATUS_RANK = { none: 0, visited: 1, captured: 2 }
-  const normalizeStatus = (status) =>
-    status === 'visited' || status === 'captured' ? status : 'none'
-  const isVisitedStatus = (status) => status === 'visited' || status === 'captured'
-  const isCapturedStatus = (status) => status === 'captured'
-  const maxStatus = (a, b) => (STATUS_RANK[a] >= STATUS_RANK[b] ? a : b)
 
   // Group portals by portal_name and sort naturally: "NL-1331" first, then A..Z.
   const groups = $derived.by(() => {
@@ -77,21 +76,24 @@
   // - lettersByName is keyed by letter string (`letter` field, e.g. "NL-1331S").
   const visitsByPortal = new SvelteMap()
   const lettersByName = new SvelteMap()
+  // Guards modal inputs until the initial per-user fetch resolves so an early
+  // click on an SSR-rendered card can't send `create` for an existing row and
+  // collide with the unique index.
+  let userRowsLoaded = $state(false)
 
   $effect(() => {
     if (!browser) return
-    if ($authData.isValid !== true) {
-      visitsByPortal.clear()
-      lettersByName.clear()
-      return
-    }
+    // Clear immediately before fetching so switching accounts or impersonating
+    // never exposes or lets the new user edit the previous user's rows.
+    visitsByPortal.clear()
+    lettersByName.clear()
+    userRowsLoaded = false
+
+    if ($authData.isValid !== true) return
+
     // Read through $authData so switching accounts or impersonating re-runs.
     const userId = $authData.record?.id ?? $authData.baseModel?.id ?? pb.authStore.record?.id
-    if (!userId) {
-      visitsByPortal.clear()
-      lettersByName.clear()
-      return
-    }
+    if (!userId) return
 
     let cancelled = false
     const filter = pb.filter('user = {:id}', { id: userId })
@@ -101,14 +103,13 @@
     ])
       .then(([visitRows, letterRows]) => {
         if (cancelled) return
-        visitsByPortal.clear()
         for (const row of visitRows) {
           visitsByPortal.set(row.portal_name, row)
         }
-        lettersByName.clear()
         for (const row of letterRows) {
           lettersByName.set(row.letter, row)
         }
+        userRowsLoaded = true
       })
       .catch(err => {
         if (cancelled || err?.isAbort) return
@@ -237,7 +238,7 @@
 
   const persistUserRecord = async ({ collection, keyField, keyValue, store, patch }) => {
     const userId = pb.authStore.record?.id
-    if (!userId) return false
+    if (!userId || !userRowsLoaded) return false
 
     const existing = store.get(keyValue)
     const interactionStatus = patch.interaction_status !== undefined
@@ -382,6 +383,7 @@
     progress={getGroupProgress(selectedGroup)}
     {visitsByPortal}
     {isLoggedIn}
+    {userRowsLoaded}
     onSaveLetter={saveLetter}
     onSavePortal={savePortalVisit}
   />

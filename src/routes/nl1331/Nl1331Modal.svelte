@@ -2,13 +2,12 @@
   import { onDestroy } from 'svelte'
   import { SvelteMap } from 'svelte/reactivity'
   import { pb } from '#lib/pocketbase/index.js'
+  import { STATUS_RANK, STATUS_LABEL, normalizeStatus } from '#lib/nl1331.js'
   import Modal from '#lib/components/Modal.svelte'
 
   const KEY_DEBOUNCE_MS = 500
   const LETTER_KEY = 'letter'
   const PORTAL_PREFIX = 'portal:'
-  const STATUS_RANK = { none: 0, visited: 1, captured: 2 }
-  const STATUS_LABEL = { none: 'Not Visited', visited: 'Visited', captured: 'Captured' }
 
   let {
     showModal = $bindable(),
@@ -18,12 +17,12 @@
     progress,
     visitsByPortal,
     isLoggedIn,
+    userRowsLoaded,
     onSaveLetter,
     onSavePortal
   } = $props()
 
-  const normalizeStatus = (status) =>
-    status === 'visited' || status === 'captured' ? status : 'none'
+  const controlsDisabled = $derived(!userRowsLoaded)
 
   const portalKey = (portalId) => `${PORTAL_PREFIX}${portalId}`
 
@@ -36,15 +35,25 @@
 
   const portalFloorRank = $derived(STATUS_RANK[progress.portalFloor] ?? 0)
   const portalFloorHint = $derived.by(() => {
-    if (progress.portalsCaptured > 0) {
-      const n = progress.portalsCaptured
-      return `${n} ${n === 1 ? 'portal' : 'portals'} of this letter ${n === 1 ? 'is' : 'are'} marked captured; change ${n === 1 ? 'it' : 'them'} below to lower this.`
+    if (portalFloorRank === 0) return ''
+    const isCapturedFloor = progress.portalFloor === 'captured'
+    const n = isCapturedFloor ? progress.portalsCaptured : progress.portalsVisited
+    const portalWord = n === 1 ? 'portal' : 'portals'
+    const pronoun = n === 1 ? 'it' : 'them'
+    const verb = n === 1 ? 'is' : 'are'
+
+    // When portals are what's holding the letter up, warn that clearing them
+    // drops the letter back down because the dropdown can't re-save that same
+    // effective value onto user_nl_letters while it's already selected.
+    if (STATUS_RANK[progress.letterStatus] < portalFloorRank) {
+      const floorLabel = STATUS_LABEL[progress.portalFloor]
+      const suffix = progress.letterStatus === 'none'
+        ? `Clearing ${pronoun} below will reset this letter unless you set it here afterwards.`
+        : `Clearing ${pronoun} below will lower this letter to ${STATUS_LABEL[progress.letterStatus]}.`
+      return `Marked ${floorLabel} because ${n} ${portalWord} of this letter ${verb} ${progress.portalFloor}. ${suffix}`
     }
-    if (progress.portalsVisited > 0) {
-      const n = progress.portalsVisited
-      return `${n} ${n === 1 ? 'portal' : 'portals'} of this letter ${n === 1 ? 'is' : 'are'} marked visited; change ${n === 1 ? 'it' : 'them'} below to lower this.`
-    }
-    return ''
+
+    return `${n} ${portalWord} of this letter ${verb} marked ${progress.portalFloor}; change ${pronoun} below to lower this.`
   })
 
   // Optimistic drafts keyed by "letter" or "portal:<id>" while debouncing or
@@ -199,6 +208,28 @@
   const letterKeysInvalid = $derived(isKeysInvalid(LETTER_KEY))
 </script>
 
+{#snippet keysInput(fieldKey, label, errorId, extraClass = '')}
+  {@const invalid = isKeysInvalid(fieldKey)}
+  <label class="keys-input {extraClass}">
+    <span>Keys</span>
+    <input
+      type="number"
+      min="0"
+      step="1"
+      inputmode="numeric"
+      disabled={controlsDisabled}
+      aria-label={label}
+      aria-invalid={invalid ? 'true' : undefined}
+      aria-describedby={invalid ? errorId : undefined}
+      class:invalid
+      value={getKeysValue(fieldKey)}
+      oninput={(e) => handleKeysInput(fieldKey, e)}
+      onblur={(e) => handleKeysBlur(fieldKey, e)}
+      onkeydown={(e) => handleKeysKeydown(fieldKey, e)}
+    />
+  </label>
+{/snippet}
+
 <Modal bind:showModal>
   <section class="modal-card">
     <header class="modal-header">
@@ -234,10 +265,14 @@
 
     {#if isLoggedIn}
       <div class="letter-controls">
+        {#if !userRowsLoaded}
+          <p class="loading-note">Loading your progress…</p>
+        {/if}
         <div class="letter-controls-row">
           <label class="control-field">
             <span>Status</span>
             <select
+              disabled={controlsDisabled}
               aria-label="Letter status for {group.name}"
               value={getStatusValue(LETTER_KEY)}
               onchange={(e) => handleStatusChange(LETTER_KEY, e)}
@@ -248,23 +283,7 @@
             </select>
           </label>
 
-          <label class="control-field keys-input">
-            <span>Keys</span>
-            <input
-              type="number"
-              min="0"
-              step="1"
-              inputmode="numeric"
-              aria-label="Letter-level keys held for {group.name}"
-              aria-invalid={letterKeysInvalid ? 'true' : undefined}
-              aria-describedby={letterKeysInvalid ? 'keys-error-letter' : undefined}
-              class:invalid={letterKeysInvalid}
-              value={getKeysValue(LETTER_KEY)}
-              oninput={(e) => handleKeysInput(LETTER_KEY, e)}
-              onblur={(e) => handleKeysBlur(LETTER_KEY, e)}
-              onkeydown={(e) => handleKeysKeydown(LETTER_KEY, e)}
-            />
-          </label>
+          {@render keysInput(LETTER_KEY, `Letter-level keys held for ${group.name}`, 'keys-error-letter', 'control-field')}
         </div>
 
         {#if letterKeysInvalid}
@@ -310,6 +329,7 @@
               <div class="portal-controls-wrap">
                 <div class="portal-controls">
                   <select
+                    disabled={controlsDisabled}
                     aria-label="Visit status for {portal.portal_guid}"
                     value={getStatusValue(fieldKey)}
                     onchange={(e) => handleStatusChange(fieldKey, e)}
@@ -319,23 +339,7 @@
                     <option value="captured">Captured</option>
                   </select>
 
-                  <label class="keys-input">
-                    <span>Keys</span>
-                    <input
-                      type="number"
-                      min="0"
-                      step="1"
-                      inputmode="numeric"
-                      aria-label="Keys held for {portal.portal_guid}"
-                      aria-invalid={keysInvalid ? 'true' : undefined}
-                      aria-describedby={keysInvalid ? `keys-error-${portal.id}` : undefined}
-                      class:invalid={keysInvalid}
-                      value={getKeysValue(fieldKey)}
-                      oninput={(e) => handleKeysInput(fieldKey, e)}
-                      onblur={(e) => handleKeysBlur(fieldKey, e)}
-                      onkeydown={(e) => handleKeysKeydown(fieldKey, e)}
-                    />
-                  </label>
+                  {@render keysInput(fieldKey, `Keys held for ${portal.portal_guid}`, `keys-error-${portal.id}`)}
                 </div>
                 {#if keysInvalid}
                   <span class="keys-error" id="keys-error-{portal.id}" role="alert">
@@ -447,10 +451,19 @@
     font-size: 1em;
     padding: 0.3em 0.55em;
   }
-  .floor-hint {
+  .floor-hint,
+  .loading-note {
     margin: 0;
     font-size: 0.85em;
     color: rgba(255, 255, 255, 0.75);
+  }
+  .loading-note {
+    font-style: italic;
+  }
+  .modal-card select:disabled,
+  .modal-card input[type='number']:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
   }
 
   .portals-details summary {

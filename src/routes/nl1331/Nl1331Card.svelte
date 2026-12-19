@@ -1,5 +1,6 @@
 <script>
   import { pb } from '#lib/pocketbase/index.js'
+  import { isVisitedStatus, isCapturedStatus } from '#lib/nl1331.js'
 
   const {
     group,
@@ -16,14 +17,15 @@
       : '/images/events/nl1331.png'
   )
   const effectiveStatus = $derived(isLoggedIn ? progress.effectiveStatus : 'none')
-  const isMarked = $derived(effectiveStatus === 'visited' || effectiveStatus === 'captured')
+  const isMarked = $derived(isVisitedStatus(effectiveStatus))
+  const isCaptured = $derived(isCapturedStatus(effectiveStatus))
 </script>
 
 <button type="button" class="portal-card" onclick={onOpen}>
   <div class="image-wrap">
     <img
       src={imageUrl}
-      alt={group.name}
+      alt=""
       loading="lazy"
       class:dimmed={isMarked}
       onerror={(e) => { e.currentTarget.src = '/images/events/nl1331.png' }}
@@ -31,15 +33,15 @@
     {#if isMarked}
       <span
         class="status-check"
-        class:captured={effectiveStatus === 'captured'}
-        title={effectiveStatus === 'captured' ? 'Captured' : 'Visited'}
+        class:captured={isCaptured}
+        title={isCaptured ? 'Captured' : 'Visited'}
         aria-hidden="true"
       >
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
           <polyline points="20 6 9 17 4 12" />
         </svg>
       </span>
-      <span class="sr-only">{effectiveStatus === 'captured' ? 'Captured' : 'Visited'}</span>
+      <span class="sr-only">{isCaptured ? 'Captured' : 'Visited'}</span>
     {/if}
     <span class="portal-count" title="{portalCount} unique {portalCount === 1 ? 'portal' : 'portals'}">
       <img src="/images/location.svg" alt="" aria-hidden="true" />
