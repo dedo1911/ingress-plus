@@ -108,15 +108,35 @@
   const handleExportData = async () => {
     exportingData = true
     try {
-      // pb.send already parses the JSON response; re-serialise it into a Blob
-      // so the browser saves it as a file with a stable client-side name.
-      const data = await pb.send('/api/gdpr/export', { method: 'GET' })
-      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
+      // pb.send only parses JSON/text, so fetch the ZIP archive directly with
+      // the current auth token.
+      const headers = pb.authStore.token ? { Authorization: pb.authStore.token } : {}
+      const res = await fetch(pb.buildURL('/api/gdpr/export'), { headers })
+
+      if (!res.ok) {
+        let errBody = null
+        try { errBody = await res.json() } catch {}
+        console.error('Data export error:', res.status, errBody)
+        const msg = res.status === 429
+          ? 'Too many export requests. Please wait a bit and try again.'
+          : 'Could not export your data. Please try again later.'
+        toast.push(msg, { classes: ['errorToast'] })
+        return
+      }
+
+      const contentType = (res.headers.get('content-type') || '').split(';')[0].trim().toLowerCase()
+      if (contentType !== 'application/zip') {
+        console.error('Unexpected export content type:', contentType)
+        toast.push('Could not export your data. Please try again later.', { classes: ['errorToast'] })
+        return
+      }
+
+      const blob = await res.blob()
       const today = new Date().toISOString().slice(0, 10)
       const url = URL.createObjectURL(blob)
       const link = document.createElement('a')
       link.href = url
-      link.download = `ingress-plus-export-${today}.json`
+      link.download = `ingress-plus-export-${today}.zip`
       document.body.appendChild(link)
       link.click()
       link.remove()
@@ -124,10 +144,7 @@
       toast.push('Your data export has been downloaded.', { classes: ['successToast'] })
     } catch (err) {
       console.error('Data export error:', err)
-      const msg = err?.status === 429
-        ? 'Too many export requests. Please wait a bit and try again.'
-        : 'Could not export your data. Please try again later.'
-      toast.push(msg, { classes: ['errorToast'] })
+      toast.push('Could not export your data. Please try again later.', { classes: ['errorToast'] })
     } finally {
       exportingData = false
     }
@@ -466,8 +483,9 @@
 
         <div class="data-subsection">
           <p class="explanation">
-            Download a JSON copy of your Ingress Plus account data, including your profile, badge progress,
-            connected IITC devices, authored plugins metadata, linked Mediagress records, and bug reports.
+            Download a ZIP archive of your Ingress Plus account data containing a readable report
+            (<code>report.html</code>) and machine-readable data (<code>data.json</code>), covering your profile,
+            badge progress, connected IITC devices, authored plugins metadata, linked Mediagress records, and bug reports.
           </p>
           <div class="data-controls">
             <button
@@ -476,7 +494,7 @@
               disabled={exportingData}
               onclick={handleExportData}
             >
-              {exportingData ? 'Preparing export…' : 'Download my data'}
+              {exportingData ? 'Preparing export…' : 'Download my data (ZIP)'}
             </button>
           </div>
         </div>
