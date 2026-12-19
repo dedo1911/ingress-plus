@@ -91,6 +91,8 @@
   .portal-card {
     display: flex;
     flex-direction: column;
+    min-width: 0;
+    width: 100%;
     text-align: left;
     color: inherit;
     background: rgba(14, 11, 28, 0.9);
@@ -242,5 +244,66 @@
     clip: rect(0, 0, 0, 0);
     white-space: nowrap;
     border: 0;
+  }
+
+  /* Match the 3-column (<=900px) and 2-column (<=599px) grid breakpoints in
+     +page.svelte, scaling typography and chrome down proportionally. Counter
+     icons use em heights so they stay proportional to .user-progress text. */
+  @media (max-width: 900px) {
+    .portal-card {
+      padding: 0.6em;
+      gap: 0.5em;
+    }
+    .status-check {
+      width: 2.75em;
+      height: 2.75em;
+    }
+    .status-check svg {
+      width: 1.6em;
+      height: 1.6em;
+    }
+    h2 {
+      font-size: 1.05em;
+    }
+    .public-counts {
+      font-size: 0.8em;
+    }
+    .user-progress {
+      font-size: 0.76em;
+      justify-content: flex-start;
+      gap: 0.25em 0.55em;
+    }
+  }
+
+  @media (max-width: 599px) {
+    .portal-card {
+      padding: 0.45em;
+      gap: 0.4em;
+    }
+    .portal-count {
+      top: 0.35em;
+      right: 0.35em;
+      padding: 0.15em 0.4em;
+      font-size: 0.75em;
+    }
+    .status-check {
+      width: 2.35em;
+      height: 2.35em;
+    }
+    .status-check svg {
+      width: 1.35em;
+      height: 1.35em;
+    }
+    h2 {
+      font-size: 0.95em;
+    }
+    .public-counts {
+      font-size: 0.75em;
+    }
+    .user-progress {
+      font-size: 0.72em;
+      gap: 0.2em 0.45em;
+      padding-top: 0.35em;
+    }
   }
 </style>

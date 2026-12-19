@@ -446,8 +446,35 @@
     display: grid;
     /* Cap at 4 columns inside the 1200px container (matching /badges et al.) so
        cards stay ~288px wide at 1280/1440/1920px and fit all three progress
-       counters on one line, while stepping down to 3/2/1 on smaller viewports. */
+       counters on one line; narrower breakpoints step down to 3 and 2 columns. */
     grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
     gap: 1em;
+  }
+
+  @media (max-width: 900px) {
+    .page {
+      padding: 0 0.75em 2em;
+    }
+    .grid {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 0.75em;
+    }
+  }
+
+  @media (max-width: 599px) {
+    .page {
+      padding: 0 0.5em 1.5em;
+    }
+    .totals {
+      padding: 0.75em 0.9em;
+      gap: 0.5em;
+    }
+    .totals-primary {
+      gap: 0.65em 1.25em;
+    }
+    .grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 0.5em;
+    }
   }
 </style>
