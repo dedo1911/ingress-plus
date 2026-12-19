@@ -22,6 +22,7 @@ export async function load ({ fetch }) {
         'expand.badges_via_category.unobtainable',
         'expand.badges_via_category.hasPlaceholderData',
         'expand.badges_via_category.wings_possible',
+        'expand.badges_via_category.ai_status',
         // Needed by the sort below - without it every badge's sorting is
         // undefined and sortBy degrades to a no-op.
         'expand.badges_via_category.sorting'
