@@ -117,7 +117,8 @@
     height: auto;
     z-index: 1;
     pointer-events: none;
-    filter: drop-shadow(0 0 2px rgba(0, 0, 0, 0.9));
+    /* Same glow as img.core-flare (style.css), the modal's title flares. */
+    filter: drop-shadow(0px 0px 5px var(--color-faction-unaligned));
   }
   .badge-wrapper img.ai_overlay.opaque {
     opacity: 0.2;
