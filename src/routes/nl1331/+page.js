@@ -1,13 +1,14 @@
+import { redirect } from '@sveltejs/kit'
 import { throwLoadError } from '#lib/load.js'
 import { pb } from '#lib/pocketbase/index.js'
 
 export async function load ({ fetch, parent }) {
   const { featureFlags } = await parent()
-  // Skip querying PocketBase while the flag is off so a direct hit to /nl1331
-  // before the collections exist (or while disabled) doesn't fail SSR with a
-  // 404/502 before the client redirect runs.
+  // Redirect before querying PocketBase so a direct hit while the flag is off
+  // (or before the collections exist) returns 307 instead of an empty 200 or
+  // a 404/502 error page. Runs on client-side navigation too.
   if (!featureFlags?.NL1331_TRACKER_ENABLED) {
-    return { portals: [], counts: [] }
+    redirect(307, '/')
   }
 
   try {

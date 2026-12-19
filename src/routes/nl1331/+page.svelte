@@ -1,22 +1,13 @@
 <script>
   import { SvelteMap } from 'svelte/reactivity'
-  import { goto } from '$app/navigation'
-  import { resolve } from '$app/paths'
   import { browser } from '$app/env'
   import { toast } from '@zerodevx/svelte-toast'
   import { pb } from '#lib/pocketbase/index.js'
   import { authData } from '#lib/stores/index.js'
-  import { featureFlags, featureFlagsLoaded } from '#lib/featureFlags.js'
   import Nl1331Card from './Nl1331Card.svelte'
   import Nl1331Modal from './Nl1331Modal.svelte'
 
   const { data } = $props()
-
-  $effect(() => {
-    if (browser && $featureFlagsLoaded && !$featureFlags.NL1331_TRACKER_ENABLED) {
-      goto(resolve('/'))
-    }
-  })
 
   const isLoggedIn = $derived($authData.isValid === true)
 
@@ -83,7 +74,7 @@
 
   $effect(() => {
     if (!browser) return
-    if (!$featureFlags.NL1331_TRACKER_ENABLED || $authData.isValid !== true) {
+    if ($authData.isValid !== true) {
       visitsByPortal.clear()
       return
     }
@@ -233,71 +224,67 @@
   let showModal = $state(false)
 
   const selectedGroup = $derived(
-    selectedGroupName ? groups.find(g => g.name === selectedGroupName) ?? null : null
+    showModal && selectedGroupName
+      ? groups.find(g => g.name === selectedGroupName) ?? null
+      : null
   )
 
   const openGroup = (name) => {
     selectedGroupName = name
     showModal = true
   }
-
-  $effect(() => {
-    if (!showModal) selectedGroupName = null
-  })
 </script>
 
 <svelte:head>
   <title>Ingress Plus &middot; NL-1331 Portal Tracker</title>
 </svelte:head>
 
-{#if $featureFlags.NL1331_TRACKER_ENABLED}
-  <section class="page">
-    <h1>NL-1331 Portal Tracker</h1>
+<section class="page">
+  <h1>NL-1331 Portal Tracker</h1>
 
-    {#if isLoggedIn}
-      <div class="totals" aria-label="Overall NL-1331 progress">
-        <div class="stat">
-          <span class="label">Portals Visited</span>
-          <span class="value">{overallTotals.visited} / {overallTotals.total}</span>
-        </div>
-        <div class="stat">
-          <span class="label">Portals Captured</span>
-          <span class="value">{overallTotals.captured} / {overallTotals.total}</span>
-        </div>
-        <div class="stat">
-          <span class="label">Keys Held</span>
-          <span class="value">{overallTotals.keys}</span>
-        </div>
+  {#if isLoggedIn}
+    <div class="totals" aria-label="Overall NL-1331 progress">
+      <div class="stat">
+        <span class="label">Portals Visited</span>
+        <span class="value">{overallTotals.visited} / {overallTotals.total}</span>
       </div>
-    {/if}
-
-    <div class="grid">
-      {#each groups as group (group.name)}
-        <Nl1331Card
-          {group}
-          publicCounts={getGroupPublicCounts(group.portals)}
-          progress={getGroupProgress(group.portals)}
-          {isLoggedIn}
-          onOpen={() => openGroup(group.name)}
-        />
-      {/each}
+      <div class="stat">
+        <span class="label">Portals Captured</span>
+        <span class="value">{overallTotals.captured} / {overallTotals.total}</span>
+      </div>
+      <div class="stat">
+        <span class="label">Keys Held</span>
+        <span class="value">{overallTotals.keys}</span>
+      </div>
     </div>
-  </section>
-
-  <!-- Mounted only while open, matching Badge.svelte so idle modals don't keep
-       active subscriptions in the background. -->
-  {#if selectedGroup}
-    <Nl1331Modal
-      bind:showModal
-      group={selectedGroup}
-      {getPortalCounts}
-      publicCounts={getGroupPublicCounts(selectedGroup.portals)}
-      progress={getGroupProgress(selectedGroup.portals)}
-      {visitsByPortal}
-      {isLoggedIn}
-      onSave={savePortalVisit}
-    />
   {/if}
+
+  <div class="grid">
+    {#each groups as group (group.name)}
+      <Nl1331Card
+        {group}
+        publicCounts={getGroupPublicCounts(group.portals)}
+        progress={getGroupProgress(group.portals)}
+        {isLoggedIn}
+        onOpen={() => openGroup(group.name)}
+      />
+    {/each}
+  </div>
+</section>
+
+<!-- Mounted only while open, matching Badge.svelte so idle modals don't keep
+     active subscriptions in the background. -->
+{#if selectedGroup}
+  <Nl1331Modal
+    bind:showModal
+    group={selectedGroup}
+    {getPortalCounts}
+    publicCounts={getGroupPublicCounts(selectedGroup.portals)}
+    progress={getGroupProgress(selectedGroup.portals)}
+    {visitsByPortal}
+    {isLoggedIn}
+    onSave={savePortalVisit}
+  />
 {/if}
 
 <style>

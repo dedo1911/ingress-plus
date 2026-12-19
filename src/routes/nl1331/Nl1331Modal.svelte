@@ -37,6 +37,16 @@
   const keyTimers = Object.create(null)
   const dirtyKeys = Object.create(null)
 
+  // Validate the raw string strictly so negative numbers, decimals, empty
+  // values, and scientific notation ("1e2") all trigger immediate feedback.
+  const isValidKeysRaw = (raw) => {
+    const trimmed = String(raw ?? '').trim()
+    return /^\d+$/.test(trimmed) && Number.isSafeInteger(Number(trimmed))
+  }
+
+  const isKeysInvalid = (portalId) =>
+    draftKeys.has(portalId) && !isValidKeysRaw(draftKeys.get(portalId))
+
   const getStatusValue = (portalId) =>
     draftStatus.get(portalId) ?? normalizeStatus(visitsByPortal.get(portalId)?.interaction_status)
 
@@ -61,32 +71,31 @@
     }
   }
 
-  const commitKeys = async (portalId, allowEmptyAsZero) => {
+  const commitKeys = async (portalId, revertIfInvalid) => {
     if (!dirtyKeys[portalId]) {
-      if (allowEmptyAsZero) draftKeys.delete(portalId)
+      if (revertIfInvalid) draftKeys.delete(portalId)
       return
     }
 
     const raw = String(draftKeys.get(portalId) ?? '').trim()
     const committed = visitsByPortal.get(portalId)?.owned_keys ?? 0
 
-    if (raw === '' && !allowEmptyAsZero) return
-
-    const parsed = raw === '' ? 0 : Number(raw)
-    if (!Number.isFinite(parsed) || parsed < 0 || !Number.isInteger(parsed)) {
-      if (allowEmptyAsZero) {
+    if (!isValidKeysRaw(raw)) {
+      if (revertIfInvalid) {
         delete dirtyKeys[portalId]
         draftKeys.delete(portalId)
       }
       return
     }
 
+    const parsed = Number(raw)
+
     // Clear dirty before awaiting so a blur followed closely by modal close
     // doesn't trigger a duplicate save for the same value.
     delete dirtyKeys[portalId]
 
     if (parsed === committed) {
-      if (allowEmptyAsZero) draftKeys.delete(portalId)
+      if (revertIfInvalid) draftKeys.delete(portalId)
       return
     }
 
@@ -110,18 +119,23 @@
     }, KEY_DEBOUNCE_MS)
   }
 
-  const handleKeysBlur = (portalId) => {
+  const handleKeysBlur = (portalId, event) => {
     if (keyTimers[portalId]) {
       clearTimeout(keyTimers[portalId])
       delete keyTimers[portalId]
     }
     commitKeys(portalId, true)
+    // Browsers report value === "" for badInput (e.g. "1e") on type="number";
+    // re-assigning the committed value clears any lingering unparseable text.
+    if (event?.currentTarget?.validity?.badInput) {
+      event.currentTarget.value = String(visitsByPortal.get(portalId)?.owned_keys ?? 0)
+    }
   }
 
   const handleKeysKeydown = (portalId, event) => {
     if (event.key === 'Enter') {
       event.preventDefault()
-      handleKeysBlur(portalId)
+      handleKeysBlur(portalId, event)
     }
   }
 
@@ -174,6 +188,7 @@
     <ul class="portal-list">
       {#each group.portals as portal (portal.id)}
         {@const counts = getPortalCounts(portal.id)}
+        {@const keysInvalid = isKeysInvalid(portal.id)}
         <li class="portal-row">
           <div class="portal-meta">
             <code class="guid">{portal.portal_guid}</code>
@@ -183,31 +198,41 @@
           </div>
 
           {#if isLoggedIn}
-            <div class="portal-controls">
-              <select
-                aria-label="Visit status for {portal.portal_guid}"
-                value={getStatusValue(portal.id)}
-                onchange={(e) => handleStatusChange(portal.id, e)}
-              >
-                <option value="none">Not Visited</option>
-                <option value="visited">Visited</option>
-                <option value="captured">Captured</option>
-              </select>
+            <div class="portal-controls-wrap">
+              <div class="portal-controls">
+                <select
+                  aria-label="Visit status for {portal.portal_guid}"
+                  value={getStatusValue(portal.id)}
+                  onchange={(e) => handleStatusChange(portal.id, e)}
+                >
+                  <option value="none">Not Visited</option>
+                  <option value="visited">Visited</option>
+                  <option value="captured">Captured</option>
+                </select>
 
-              <label class="keys-input">
-                <span>Keys</span>
-                <input
-                  type="number"
-                  min="0"
-                  step="1"
-                  inputmode="numeric"
-                  aria-label="Keys held for {portal.portal_guid}"
-                  value={getKeysValue(portal.id)}
-                  oninput={(e) => handleKeysInput(portal.id, e)}
-                  onblur={() => handleKeysBlur(portal.id)}
-                  onkeydown={(e) => handleKeysKeydown(portal.id, e)}
-                />
-              </label>
+                <label class="keys-input">
+                  <span>Keys</span>
+                  <input
+                    type="number"
+                    min="0"
+                    step="1"
+                    inputmode="numeric"
+                    aria-label="Keys held for {portal.portal_guid}"
+                    aria-invalid={keysInvalid ? 'true' : undefined}
+                    aria-describedby={keysInvalid ? `keys-error-${portal.id}` : undefined}
+                    class:invalid={keysInvalid}
+                    value={getKeysValue(portal.id)}
+                    oninput={(e) => handleKeysInput(portal.id, e)}
+                    onblur={(e) => handleKeysBlur(portal.id, e)}
+                    onkeydown={(e) => handleKeysKeydown(portal.id, e)}
+                  />
+                </label>
+              </div>
+              {#if keysInvalid}
+                <span class="keys-error" id="keys-error-{portal.id}" role="alert">
+                  Enter a whole number (0 or more)
+                </span>
+              {/if}
             </div>
           {/if}
         </li>
@@ -317,11 +342,17 @@
     color: rgba(255, 255, 255, 0.7);
   }
 
+  .portal-controls-wrap {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 0.25em;
+    flex-shrink: 0;
+  }
   .portal-controls {
     display: flex;
     align-items: center;
     gap: 0.6em;
-    flex-shrink: 0;
   }
   .portal-controls select,
   .portal-controls input[type='number'] {
@@ -337,6 +368,14 @@
   }
   .keys-input input[type='number'] {
     width: 4.5em;
+  }
+  .keys-input input[type='number'].invalid {
+    border-color: var(--color-faction-machina);
+    outline: 1px solid var(--color-faction-machina);
+  }
+  .keys-error {
+    font-size: 0.8em;
+    color: var(--color-faction-machina);
   }
 
   .modal-footer {
@@ -363,8 +402,14 @@
       flex-direction: column;
       align-items: stretch;
     }
+    .portal-controls-wrap {
+      align-items: stretch;
+    }
     .portal-controls {
       justify-content: space-between;
+    }
+    .keys-error {
+      text-align: right;
     }
   }
 </style>
