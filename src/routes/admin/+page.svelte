@@ -186,7 +186,7 @@
   }
 
   const stopImpersonating = () => {
-    restoreImpersonation()
+    restoreImpersonation(impersonation)
     impersonation = null
   }
 
