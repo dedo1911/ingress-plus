@@ -11,10 +11,12 @@
 
   const isLoggedIn = $derived($authData.isValid === true)
 
+  const STATUS_RANK = { none: 0, visited: 1, captured: 2 }
   const normalizeStatus = (status) =>
     status === 'visited' || status === 'captured' ? status : 'none'
   const isVisitedStatus = (status) => status === 'visited' || status === 'captured'
   const isCapturedStatus = (status) => status === 'captured'
+  const maxStatus = (a, b) => (STATUS_RANK[a] >= STATUS_RANK[b] ? a : b)
 
   // Group portals by portal_name and sort naturally: "NL-1331" first, then A..Z.
   const groups = $derived.by(() => {
@@ -40,66 +42,77 @@
       })
   })
 
-  // Base counts come from the SSR/navigation load; per-portal refreshes after a
-  // save layer on top via countOverrides without copying load data into $state.
-  const baseCounts = $derived(
+  // Base counts come from the SSR/navigation load; post-save refreshes layer
+  // on top via overrides without copying load data into $state.
+  const basePortalCounts = $derived(
     new Map(data.counts.map(c => [c.id, { visited: c.visited ?? 0, captured: c.captured ?? 0 }]))
   )
-  const countOverrides = new SvelteMap()
+  const portalCountOverrides = new SvelteMap()
+
+  const baseLetterCounts = $derived(
+    new Map(data.letterCounts.map(c => [c.letter, { visited: c.visited ?? 0, captured: c.captured ?? 0 }]))
+  )
+  const letterCountOverrides = new SvelteMap()
 
   $effect(() => {
     // Drop stale overrides if the page data reloads.
     void data.counts
-    countOverrides.clear()
+    portalCountOverrides.clear()
+  })
+
+  $effect(() => {
+    void data.letterCounts
+    letterCountOverrides.clear()
   })
 
   const getPortalCounts = (portalId) =>
-    countOverrides.get(portalId) ?? baseCounts.get(portalId) ?? { visited: 0, captured: 0 }
+    portalCountOverrides.get(portalId) ?? basePortalCounts.get(portalId) ?? { visited: 0, captured: 0 }
 
-  const getGroupPublicCounts = (portals) => {
-    let visited = 0
-    let captured = 0
-    for (const portal of portals) {
-      const c = getPortalCounts(portal.id)
-      visited += c.visited
-      captured += c.captured
-    }
-    return { visited, captured }
-  }
+  const getLetterCounts = (letter) =>
+    letterCountOverrides.get(letter) ?? baseLetterCounts.get(letter) ?? { visited: 0, captured: 0 }
 
   // Per-user rows live only on the client: the server-side PocketBase client
-  // has no user auth. Keyed by nl1331_portals record id (stored in the
-  // `portal_name` relation field on `user_nl_visits`).
+  // has no user auth.
+  // - visitsByPortal is keyed by nl1331_portals record id (`portal_name` field).
+  // - lettersByName is keyed by letter string (`letter` field, e.g. "NL-1331S").
   const visitsByPortal = new SvelteMap()
+  const lettersByName = new SvelteMap()
 
   $effect(() => {
     if (!browser) return
     if ($authData.isValid !== true) {
       visitsByPortal.clear()
+      lettersByName.clear()
       return
     }
     // Read through $authData so switching accounts or impersonating re-runs.
     const userId = $authData.record?.id ?? $authData.baseModel?.id ?? pb.authStore.record?.id
     if (!userId) {
       visitsByPortal.clear()
+      lettersByName.clear()
       return
     }
 
     let cancelled = false
-    pb.collection('user_nl_visits')
-      .getFullList({
-        filter: pb.filter('user = {:id}', { id: userId })
-      })
-      .then(rows => {
+    const filter = pb.filter('user = {:id}', { id: userId })
+    Promise.all([
+      pb.collection('user_nl_visits').getFullList({ filter }),
+      pb.collection('user_nl_letters').getFullList({ filter })
+    ])
+      .then(([visitRows, letterRows]) => {
         if (cancelled) return
         visitsByPortal.clear()
-        for (const row of rows) {
+        for (const row of visitRows) {
           visitsByPortal.set(row.portal_name, row)
+        }
+        lettersByName.clear()
+        for (const row of letterRows) {
+          lettersByName.set(row.letter, row)
         }
       })
       .catch(err => {
         if (cancelled || err?.isAbort) return
-        console.error('Failed to load user NL-1331 visits:', err)
+        console.error('Failed to load user NL-1331 progress:', err)
         toast.push('Could not load your NL-1331 progress. Please try again later.', {
           classes: ['errorToast']
         })
@@ -108,44 +121,125 @@
     return () => { cancelled = true }
   })
 
-  const getGroupProgress = (portals) => {
-    let visited = 0
-    let captured = 0
-    let keys = 0
-    for (const portal of portals) {
+  const getGroupProgress = (group) => {
+    const letterRecord = lettersByName.get(group.name)
+    const letterStatus = normalizeStatus(letterRecord?.interaction_status)
+    const letterKeys = Number(letterRecord?.owned_keys) || 0
+
+    let portalsVisited = 0
+    let portalsCaptured = 0
+    let portalKeys = 0
+    for (const portal of group.portals) {
       const visit = visitsByPortal.get(portal.id)
       if (!visit) continue
-      if (isVisitedStatus(visit.interaction_status)) visited++
-      if (isCapturedStatus(visit.interaction_status)) captured++
-      keys += Number(visit.owned_keys) || 0
+      if (isVisitedStatus(visit.interaction_status)) portalsVisited++
+      if (isCapturedStatus(visit.interaction_status)) portalsCaptured++
+      portalKeys += Number(visit.owned_keys) || 0
     }
-    return { visited, captured, keys }
+
+    // Effective letter status is the highest of the letter-level choice and
+    // any individual portal of that letter (captured > visited > none).
+    const portalFloor = portalsCaptured > 0
+      ? 'captured'
+      : portalsVisited > 0
+        ? 'visited'
+        : 'none'
+    const effectiveStatus = maxStatus(letterStatus, portalFloor)
+
+    return {
+      letterStatus,
+      portalFloor,
+      effectiveStatus,
+      portalsVisited,
+      portalsCaptured,
+      letterKeys,
+      portalKeys,
+      totalKeys: letterKeys + portalKeys
+    }
   }
 
   const overallTotals = $derived.by(() => {
-    let visited = 0
-    let captured = 0
-    let keys = 0
-    for (const portal of data.portals) {
-      const visit = visitsByPortal.get(portal.id)
-      if (!visit) continue
-      if (isVisitedStatus(visit.interaction_status)) visited++
-      if (isCapturedStatus(visit.interaction_status)) captured++
-      keys += Number(visit.owned_keys) || 0
+    let lettersVisited = 0
+    let lettersCaptured = 0
+    let portalsVisited = 0
+    let portalsCaptured = 0
+    let totalKeys = 0
+    for (const group of groups) {
+      const p = getGroupProgress(group)
+      if (isVisitedStatus(p.effectiveStatus)) lettersVisited++
+      if (isCapturedStatus(p.effectiveStatus)) lettersCaptured++
+      portalsVisited += p.portalsVisited
+      portalsCaptured += p.portalsCaptured
+      totalKeys += p.totalKeys
     }
-    return { visited, captured, keys, total: data.portals.length }
+    return {
+      lettersVisited,
+      lettersCaptured,
+      totalLetters: groups.length,
+      portalsVisited,
+      portalsCaptured,
+      totalPortals: data.portals.length,
+      totalKeys
+    }
   })
 
-  // Serialize writes per portal so changing status and keys back-to-back on a
-  // portal without an existing row can't race two creates against the unique
-  // (user, portal_name) constraint.
+  // Serialize writes per (collection, key) so changing status and keys
+  // back-to-back on a row that doesn't exist yet can't race two creates
+  // against the collection's unique constraint.
   const saveQueue = Object.create(null)
 
-  const persistPortalVisit = async (portalId, patch) => {
+  const enqueueSave = (queueKey, fn) => {
+    const prev = saveQueue[queueKey] ?? Promise.resolve()
+    const task = prev.then(fn)
+    const tail = task.catch(() => {})
+    saveQueue[queueKey] = tail
+    tail.finally(() => {
+      if (saveQueue[queueKey] === tail) delete saveQueue[queueKey]
+    })
+    return task
+  }
+
+  // Uses getFirstListItem (listRule) rather than getOne (viewRule) to match
+  // +page.js, and treats 404 as 0/0 in case the view omits rows with no visits.
+  const refreshCountRow = async ({ collection, filter, requestKey, overrides, key }) => {
+    try {
+      const row = await pb.collection(collection).getFirstListItem(filter, { requestKey })
+      overrides.set(key, {
+        visited: row.visited ?? 0,
+        captured: row.captured ?? 0
+      })
+    } catch (err) {
+      if (err?.status === 404) {
+        overrides.set(key, { visited: 0, captured: 0 })
+      } else if (!err?.isAbort) {
+        console.error(`Failed to refresh ${collection}:`, err)
+      }
+    }
+  }
+
+  const refreshPortalCounts = (portalId) =>
+    refreshCountRow({
+      collection: 'nl1331_counts',
+      filter: pb.filter('id = {:id}', { id: portalId }),
+      requestKey: `nl1331-count-${portalId}`,
+      overrides: portalCountOverrides,
+      key: portalId
+    })
+
+  const refreshLetterCounts = (letter) =>
+    refreshCountRow({
+      collection: 'nl1331_letter_counts',
+      filter: pb.filter('letter = {:letter}', { letter }),
+      requestKey: `nl1331-letter-count-${letter}`,
+      overrides: letterCountOverrides,
+      key: letter
+    })
+
+  const persistUserRecord = async ({ collection, keyField, keyValue, store, patch }) => {
     const userId = pb.authStore.record?.id
     if (!userId) return false
 
-    const existing = visitsByPortal.get(portalId)
+    const existing = store.get(keyValue)
     const interactionStatus = patch.interaction_status !== undefined
       ? normalizeStatus(patch.interaction_status)
       : normalizeStatus(existing?.interaction_status)
@@ -158,16 +252,16 @@
       if (existing) {
         // Omit `user` on update: the collection's updateRule only allows `user`
         // when it equals the auth id, and omitting it preserves the owner.
-        saved = await pb.collection('user_nl_visits').update(
+        saved = await pb.collection(collection).update(
           existing.id,
           { interaction_status: interactionStatus, owned_keys: ownedKeys },
           { requestKey: null }
         )
       } else {
-        saved = await pb.collection('user_nl_visits').create(
+        saved = await pb.collection(collection).create(
           {
             user: userId,
-            portal_name: portalId,
+            [keyField]: keyValue,
             interaction_status: interactionStatus,
             owned_keys: ownedKeys
           },
@@ -176,49 +270,48 @@
       }
 
       if (pb.authStore.record?.id === userId) {
-        visitsByPortal.set(portalId, saved)
+        store.set(keyValue, saved)
       }
+      return true
     } catch (err) {
-      console.error('Failed to save NL-1331 visit:', err)
+      console.error(`Failed to save ${collection}:`, err)
       toast.push('Could not save your NL-1331 progress. Please try again.', {
         classes: ['errorToast']
       })
       return false
     }
+  }
 
-    // Refresh the public counts view for this portal. Uses getFirstListItem
-    // (listRule) rather than getOne (viewRule) to match +page.js, and treats
-    // 404 as 0/0 in case the view omits portals with no visits.
-    try {
-      const row = await pb.collection('nl1331_counts').getFirstListItem(
-        pb.filter('id = {:id}', { id: portalId }),
-        { requestKey: `nl1331-count-${portalId}` }
-      )
-      countOverrides.set(portalId, {
-        visited: row.visited ?? 0,
-        captured: row.captured ?? 0
+  const saveLetter = (letter, patch) =>
+    enqueueSave(`user_nl_letters:${letter}`, async () => {
+      const ok = await persistUserRecord({
+        collection: 'user_nl_letters',
+        keyField: 'letter',
+        keyValue: letter,
+        store: lettersByName,
+        patch
       })
-    } catch (err) {
-      if (err?.status === 404) {
-        countOverrides.set(portalId, { visited: 0, captured: 0 })
-      } else if (!err?.isAbort) {
-        console.error('Failed to refresh NL-1331 counts:', err)
-      }
-    }
-
-    return true
-  }
-
-  const savePortalVisit = (portalId, patch) => {
-    const prev = saveQueue[portalId] ?? Promise.resolve()
-    const task = prev.then(() => persistPortalVisit(portalId, patch))
-    const tail = task.catch(() => {})
-    saveQueue[portalId] = tail
-    tail.finally(() => {
-      if (saveQueue[portalId] === tail) delete saveQueue[portalId]
+      if (ok) await refreshLetterCounts(letter)
+      return ok
     })
-    return task
-  }
+
+  const savePortalVisit = (portalId, letter, patch) =>
+    enqueueSave(`user_nl_visits:${portalId}`, async () => {
+      const ok = await persistUserRecord({
+        collection: 'user_nl_visits',
+        keyField: 'portal_name',
+        keyValue: portalId,
+        store: visitsByPortal,
+        patch
+      })
+      if (ok) {
+        await Promise.all([
+          refreshPortalCounts(portalId),
+          refreshLetterCounts(letter)
+        ])
+      }
+      return ok
+    })
 
   let selectedGroupName = $state(null)
   let showModal = $state(false)
@@ -244,18 +337,24 @@
 
   {#if isLoggedIn}
     <div class="totals" aria-label="Overall NL-1331 progress">
-      <div class="stat">
-        <span class="label">Portals Visited</span>
-        <span class="value">{overallTotals.visited} / {overallTotals.total}</span>
+      <div class="totals-primary">
+        <div class="stat">
+          <span class="label">Letters Visited</span>
+          <span class="value">{overallTotals.lettersVisited} / {overallTotals.totalLetters}</span>
+        </div>
+        <div class="stat">
+          <span class="label">Letters Captured</span>
+          <span class="value">{overallTotals.lettersCaptured} / {overallTotals.totalLetters}</span>
+        </div>
+        <div class="stat">
+          <span class="label">Keys Held</span>
+          <span class="value">{overallTotals.totalKeys}</span>
+        </div>
       </div>
-      <div class="stat">
-        <span class="label">Portals Captured</span>
-        <span class="value">{overallTotals.captured} / {overallTotals.total}</span>
-      </div>
-      <div class="stat">
-        <span class="label">Keys Held</span>
-        <span class="value">{overallTotals.keys}</span>
-      </div>
+      <p class="totals-secondary">
+        Individual portals visited: {overallTotals.portalsVisited} / {overallTotals.totalPortals}
+        &middot; captured: {overallTotals.portalsCaptured} / {overallTotals.totalPortals}
+      </p>
     </div>
   {/if}
 
@@ -263,8 +362,8 @@
     {#each groups as group (group.name)}
       <Nl1331Card
         {group}
-        publicCounts={getGroupPublicCounts(group.portals)}
-        progress={getGroupProgress(group.portals)}
+        publicCounts={getLetterCounts(group.name)}
+        progress={getGroupProgress(group)}
         {isLoggedIn}
         onOpen={() => openGroup(group.name)}
       />
@@ -279,11 +378,12 @@
     bind:showModal
     group={selectedGroup}
     {getPortalCounts}
-    publicCounts={getGroupPublicCounts(selectedGroup.portals)}
-    progress={getGroupProgress(selectedGroup.portals)}
+    letterCounts={getLetterCounts(selectedGroup.name)}
+    progress={getGroupProgress(selectedGroup)}
     {visitsByPortal}
     {isLoggedIn}
-    onSave={savePortalVisit}
+    onSaveLetter={saveLetter}
+    onSavePortal={savePortalVisit}
   />
 {/if}
 
@@ -300,15 +400,21 @@
 
   .totals {
     display: flex;
-    flex-wrap: wrap;
-    justify-content: center;
-    gap: 1em 2em;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.6em;
     background: rgba(14, 11, 28, 0.9);
     border: 3px double #5e5a75;
     border-radius: 8px;
     padding: 0.9em 1.5em;
     margin: 0 auto 1.5em;
     max-width: 720px;
+  }
+  .totals-primary {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 1em 2em;
   }
   .stat {
     display: flex;
@@ -326,6 +432,12 @@
     font-size: 1.35em;
     font-weight: bold;
     color: #fff;
+  }
+  .totals-secondary {
+    margin: 0;
+    font-size: 0.85em;
+    color: rgba(255, 255, 255, 0.65);
+    text-align: center;
   }
 
   .grid {

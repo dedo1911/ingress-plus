@@ -5,20 +5,27 @@
   import Modal from '#lib/components/Modal.svelte'
 
   const KEY_DEBOUNCE_MS = 500
+  const LETTER_KEY = 'letter'
+  const PORTAL_PREFIX = 'portal:'
+  const STATUS_RANK = { none: 0, visited: 1, captured: 2 }
+  const STATUS_LABEL = { none: 'Not Visited', visited: 'Visited', captured: 'Captured' }
 
   let {
     showModal = $bindable(),
     group,
     getPortalCounts,
-    publicCounts,
+    letterCounts,
     progress,
     visitsByPortal,
     isLoggedIn,
-    onSave
+    onSaveLetter,
+    onSavePortal
   } = $props()
 
   const normalizeStatus = (status) =>
     status === 'visited' || status === 'captured' ? status : 'none'
+
+  const portalKey = (portalId) => `${PORTAL_PREFIX}${portalId}`
 
   const portalCount = $derived(group.portals.length)
   const imageUrl = $derived(
@@ -27,9 +34,22 @@
       : '/images/events/nl1331.png'
   )
 
-  // Optimistic per-portal drafts while a change is debouncing or in flight.
-  // Keeping these in SvelteMaps ensures Svelte sees the transition back to
-  // the committed value when a save fails and reverts the control.
+  const portalFloorRank = $derived(STATUS_RANK[progress.portalFloor] ?? 0)
+  const portalFloorHint = $derived.by(() => {
+    if (progress.portalsCaptured > 0) {
+      const n = progress.portalsCaptured
+      return `${n} ${n === 1 ? 'portal' : 'portals'} of this letter ${n === 1 ? 'is' : 'are'} marked captured; change ${n === 1 ? 'it' : 'them'} below to lower this.`
+    }
+    if (progress.portalsVisited > 0) {
+      const n = progress.portalsVisited
+      return `${n} ${n === 1 ? 'portal' : 'portals'} of this letter ${n === 1 ? 'is' : 'are'} marked visited; change ${n === 1 ? 'it' : 'them'} below to lower this.`
+    }
+    return ''
+  })
+
+  // Optimistic drafts keyed by "letter" or "portal:<id>" while debouncing or
+  // in flight. Keeping these in SvelteMaps ensures Svelte sees the transition
+  // back to the committed value when a save fails and reverts the control.
   const draftStatus = new SvelteMap()
   const draftKeys = new SvelteMap()
 
@@ -44,46 +64,71 @@
     return /^\d+$/.test(trimmed) && Number.isSafeInteger(Number(trimmed))
   }
 
-  const isKeysInvalid = (portalId) =>
-    draftKeys.has(portalId) && !isValidKeysRaw(draftKeys.get(portalId))
+  const isKeysInvalid = (fieldKey) =>
+    draftKeys.has(fieldKey) && !isValidKeysRaw(draftKeys.get(fieldKey))
 
-  const getStatusValue = (portalId) =>
-    draftStatus.get(portalId) ?? normalizeStatus(visitsByPortal.get(portalId)?.interaction_status)
+  const getCommittedStatus = (fieldKey) => {
+    if (fieldKey === LETTER_KEY) return progress.effectiveStatus
+    const portalId = fieldKey.slice(PORTAL_PREFIX.length)
+    return normalizeStatus(visitsByPortal.get(portalId)?.interaction_status)
+  }
 
-  const getKeysValue = (portalId) =>
-    draftKeys.has(portalId)
-      ? draftKeys.get(portalId)
-      : String(visitsByPortal.get(portalId)?.owned_keys ?? 0)
+  const getCommittedKeys = (fieldKey) => {
+    if (fieldKey === LETTER_KEY) return progress.letterKeys
+    const portalId = fieldKey.slice(PORTAL_PREFIX.length)
+    return visitsByPortal.get(portalId)?.owned_keys ?? 0
+  }
 
-  const handleStatusChange = async (portalId, event) => {
+  const saveField = (fieldKey, patch) => {
+    if (fieldKey === LETTER_KEY) return onSaveLetter(group.name, patch)
+    const portalId = fieldKey.slice(PORTAL_PREFIX.length)
+    return onSavePortal(portalId, group.name, patch)
+  }
+
+  const getStatusValue = (fieldKey) =>
+    draftStatus.get(fieldKey) ?? getCommittedStatus(fieldKey)
+
+  const getKeysValue = (fieldKey) =>
+    draftKeys.has(fieldKey)
+      ? draftKeys.get(fieldKey)
+      : String(getCommittedKeys(fieldKey))
+
+  const handleStatusChange = async (fieldKey, event) => {
     const selectEl = event.currentTarget
     const next = selectEl.value
-    draftStatus.set(portalId, next)
 
-    const ok = await onSave(portalId, { interaction_status: next })
-    if (draftStatus.get(portalId) === next) {
-      draftStatus.delete(portalId)
+    // The letter dropdown can never drop below what individual portals imply.
+    if (fieldKey === LETTER_KEY && (STATUS_RANK[next] ?? 0) < portalFloorRank) {
+      selectEl.value = getCommittedStatus(fieldKey)
+      return
+    }
+
+    draftStatus.set(fieldKey, next)
+
+    const ok = await saveField(fieldKey, { interaction_status: next })
+    if (draftStatus.get(fieldKey) === next) {
+      draftStatus.delete(fieldKey)
       if (!ok) {
         // Explicitly restore the DOM value in case the failure settled before
         // Svelte flushed the optimistic draft.
-        selectEl.value = normalizeStatus(visitsByPortal.get(portalId)?.interaction_status)
+        selectEl.value = getCommittedStatus(fieldKey)
       }
     }
   }
 
-  const commitKeys = async (portalId, revertIfInvalid) => {
-    if (!dirtyKeys[portalId]) {
-      if (revertIfInvalid) draftKeys.delete(portalId)
+  const commitKeys = async (fieldKey, revertIfInvalid) => {
+    if (!dirtyKeys[fieldKey]) {
+      if (revertIfInvalid) draftKeys.delete(fieldKey)
       return
     }
 
-    const raw = String(draftKeys.get(portalId) ?? '').trim()
-    const committed = visitsByPortal.get(portalId)?.owned_keys ?? 0
+    const raw = String(draftKeys.get(fieldKey) ?? '').trim()
+    const committed = getCommittedKeys(fieldKey)
 
     if (!isValidKeysRaw(raw)) {
       if (revertIfInvalid) {
-        delete dirtyKeys[portalId]
-        draftKeys.delete(portalId)
+        delete dirtyKeys[fieldKey]
+        draftKeys.delete(fieldKey)
       }
       return
     }
@@ -92,64 +137,66 @@
 
     // Clear dirty before awaiting so a blur followed closely by modal close
     // doesn't trigger a duplicate save for the same value.
-    delete dirtyKeys[portalId]
+    delete dirtyKeys[fieldKey]
 
     if (parsed === committed) {
-      if (revertIfInvalid) draftKeys.delete(portalId)
+      if (revertIfInvalid) draftKeys.delete(fieldKey)
       return
     }
 
-    const sentRaw = draftKeys.get(portalId)
-    await onSave(portalId, { owned_keys: parsed })
+    const sentRaw = draftKeys.get(fieldKey)
+    await saveField(fieldKey, { owned_keys: parsed })
     // Drop the draft unless the agent typed another value while saving.
     // On success this reveals the saved number; on failure it reverts to the
     // last committed count.
-    if (!dirtyKeys[portalId] && draftKeys.get(portalId) === sentRaw) {
-      draftKeys.delete(portalId)
+    if (!dirtyKeys[fieldKey] && draftKeys.get(fieldKey) === sentRaw) {
+      draftKeys.delete(fieldKey)
     }
   }
 
-  const handleKeysInput = (portalId, event) => {
-    draftKeys.set(portalId, event.currentTarget.value)
-    dirtyKeys[portalId] = true
-    clearTimeout(keyTimers[portalId])
-    keyTimers[portalId] = setTimeout(() => {
-      delete keyTimers[portalId]
-      commitKeys(portalId, false)
+  const handleKeysInput = (fieldKey, event) => {
+    draftKeys.set(fieldKey, event.currentTarget.value)
+    dirtyKeys[fieldKey] = true
+    clearTimeout(keyTimers[fieldKey])
+    keyTimers[fieldKey] = setTimeout(() => {
+      delete keyTimers[fieldKey]
+      commitKeys(fieldKey, false)
     }, KEY_DEBOUNCE_MS)
   }
 
-  const handleKeysBlur = (portalId, event) => {
-    if (keyTimers[portalId]) {
-      clearTimeout(keyTimers[portalId])
-      delete keyTimers[portalId]
+  const handleKeysBlur = (fieldKey, event) => {
+    if (keyTimers[fieldKey]) {
+      clearTimeout(keyTimers[fieldKey])
+      delete keyTimers[fieldKey]
     }
-    commitKeys(portalId, true)
+    commitKeys(fieldKey, true)
     // Browsers report value === "" for badInput (e.g. "1e") on type="number";
     // re-assigning the committed value clears any lingering unparseable text.
     if (event?.currentTarget?.validity?.badInput) {
-      event.currentTarget.value = String(visitsByPortal.get(portalId)?.owned_keys ?? 0)
+      event.currentTarget.value = String(getCommittedKeys(fieldKey))
     }
   }
 
-  const handleKeysKeydown = (portalId, event) => {
+  const handleKeysKeydown = (fieldKey, event) => {
     if (event.key === 'Enter') {
       event.preventDefault()
-      handleKeysBlur(portalId, event)
+      handleKeysBlur(fieldKey, event)
     }
   }
 
   // Flush any debounced key edits if the modal closes via Escape before the
-  // timer fires (onSave lives in the parent page so the write still completes).
+  // timer fires (save callbacks live in the parent page so writes still complete).
   onDestroy(() => {
-    for (const portalId of Object.keys(keyTimers)) {
-      clearTimeout(keyTimers[portalId])
-      delete keyTimers[portalId]
+    for (const fieldKey of Object.keys(keyTimers)) {
+      clearTimeout(keyTimers[fieldKey])
+      delete keyTimers[fieldKey]
     }
-    for (const portalId of Object.keys(dirtyKeys)) {
-      commitKeys(portalId, true)
+    for (const fieldKey of Object.keys(dirtyKeys)) {
+      commitKeys(fieldKey, true)
     }
   })
+
+  const letterKeysInvalid = $derived(isKeysInvalid(LETTER_KEY))
 </script>
 
 <Modal bind:showModal>
@@ -167,13 +214,17 @@
           {portalCount} unique {portalCount === 1 ? 'portal' : 'portals'} with this name
         </p>
         <p class="public-summary">
-          {publicCounts.visited} {publicCounts.visited === 1 ? 'agent' : 'agents'} visited / {publicCounts.captured} captured
+          {letterCounts.visited} {letterCounts.visited === 1 ? 'agent' : 'agents'} visited / {letterCounts.captured} captured
         </p>
         {#if isLoggedIn}
           <div class="user-summary">
-            <span>Visited: <b>{progress.visited}/{portalCount}</b></span>
-            <span>Captured: <b>{progress.captured}/{portalCount}</b></span>
-            <span>Keys: <b>{progress.keys}</b></span>
+            <span>Status: <b>{STATUS_LABEL[progress.effectiveStatus]}</b></span>
+            <span>
+              Total keys: <b>{progress.totalKeys}</b>
+              {#if progress.portalKeys > 0}
+                <small class="key-breakdown">({progress.letterKeys} letter + {progress.portalKeys} portal)</small>
+              {/if}
+            </span>
           </div>
         {:else}
           <p class="login-hint">Log in to track your visits, captures, and keys.</p>
@@ -181,63 +232,122 @@
       </div>
     </header>
 
+    {#if isLoggedIn}
+      <div class="letter-controls">
+        <div class="letter-controls-row">
+          <label class="control-field">
+            <span>Status</span>
+            <select
+              aria-label="Letter status for {group.name}"
+              value={getStatusValue(LETTER_KEY)}
+              onchange={(e) => handleStatusChange(LETTER_KEY, e)}
+            >
+              <option value="none" disabled={portalFloorRank > STATUS_RANK.none}>Not Visited</option>
+              <option value="visited" disabled={portalFloorRank > STATUS_RANK.visited}>Visited</option>
+              <option value="captured">Captured</option>
+            </select>
+          </label>
+
+          <label class="control-field keys-input">
+            <span>Keys</span>
+            <input
+              type="number"
+              min="0"
+              step="1"
+              inputmode="numeric"
+              aria-label="Letter-level keys held for {group.name}"
+              aria-invalid={letterKeysInvalid ? 'true' : undefined}
+              aria-describedby={letterKeysInvalid ? 'keys-error-letter' : undefined}
+              class:invalid={letterKeysInvalid}
+              value={getKeysValue(LETTER_KEY)}
+              oninput={(e) => handleKeysInput(LETTER_KEY, e)}
+              onblur={(e) => handleKeysBlur(LETTER_KEY, e)}
+              onkeydown={(e) => handleKeysKeydown(LETTER_KEY, e)}
+            />
+          </label>
+        </div>
+
+        {#if letterKeysInvalid}
+          <span class="keys-error" id="keys-error-letter" role="alert">
+            Enter a whole number (0 or more)
+          </span>
+        {/if}
+
+        {#if portalFloorHint}
+          <p class="floor-hint">{portalFloorHint}</p>
+        {/if}
+      </div>
+    {/if}
+
     <hr />
 
-    <!-- Only the portal list scrolls so the header and Done button stay
-         reachable on smaller viewports (e.g. NL-1331S with 10 portals). -->
-    <ul class="portal-list">
-      {#each group.portals as portal (portal.id)}
-        {@const counts = getPortalCounts(portal.id)}
-        {@const keysInvalid = isKeysInvalid(portal.id)}
-        <li class="portal-row">
-          <div class="portal-meta">
-            <code class="guid">{portal.portal_guid}</code>
-            <span class="row-counts">
-              {counts.visited} {counts.visited === 1 ? 'agent' : 'agents'} visited / {counts.captured} captured
-            </span>
-          </div>
+    <details class="portals-details">
+      <summary>
+        <span class="summary-title">Edit individual portals</span>
+        {#if isLoggedIn}
+          <span class="summary-stats">
+            Visited {progress.portalsVisited}/{portalCount} &middot; Captured {progress.portalsCaptured}/{portalCount}
+          </span>
+        {/if}
+      </summary>
 
-          {#if isLoggedIn}
-            <div class="portal-controls-wrap">
-              <div class="portal-controls">
-                <select
-                  aria-label="Visit status for {portal.portal_guid}"
-                  value={getStatusValue(portal.id)}
-                  onchange={(e) => handleStatusChange(portal.id, e)}
-                >
-                  <option value="none">Not Visited</option>
-                  <option value="visited">Visited</option>
-                  <option value="captured">Captured</option>
-                </select>
-
-                <label class="keys-input">
-                  <span>Keys</span>
-                  <input
-                    type="number"
-                    min="0"
-                    step="1"
-                    inputmode="numeric"
-                    aria-label="Keys held for {portal.portal_guid}"
-                    aria-invalid={keysInvalid ? 'true' : undefined}
-                    aria-describedby={keysInvalid ? `keys-error-${portal.id}` : undefined}
-                    class:invalid={keysInvalid}
-                    value={getKeysValue(portal.id)}
-                    oninput={(e) => handleKeysInput(portal.id, e)}
-                    onblur={(e) => handleKeysBlur(portal.id, e)}
-                    onkeydown={(e) => handleKeysKeydown(portal.id, e)}
-                  />
-                </label>
-              </div>
-              {#if keysInvalid}
-                <span class="keys-error" id="keys-error-{portal.id}" role="alert">
-                  Enter a whole number (0 or more)
-                </span>
-              {/if}
+      <!-- Only the portal list scrolls so the header, letter controls, and Done
+           button stay reachable on smaller viewports (e.g. NL-1331S with 10). -->
+      <ul class="portal-list">
+        {#each group.portals as portal (portal.id)}
+          {@const counts = getPortalCounts(portal.id)}
+          {@const fieldKey = portalKey(portal.id)}
+          {@const keysInvalid = isKeysInvalid(fieldKey)}
+          <li class="portal-row">
+            <div class="portal-meta">
+              <code class="guid">{portal.portal_guid}</code>
+              <span class="row-counts">
+                {counts.visited} {counts.visited === 1 ? 'agent' : 'agents'} visited / {counts.captured} captured
+              </span>
             </div>
-          {/if}
-        </li>
-      {/each}
-    </ul>
+
+            {#if isLoggedIn}
+              <div class="portal-controls-wrap">
+                <div class="portal-controls">
+                  <select
+                    aria-label="Visit status for {portal.portal_guid}"
+                    value={getStatusValue(fieldKey)}
+                    onchange={(e) => handleStatusChange(fieldKey, e)}
+                  >
+                    <option value="none">Not Visited</option>
+                    <option value="visited">Visited</option>
+                    <option value="captured">Captured</option>
+                  </select>
+
+                  <label class="keys-input">
+                    <span>Keys</span>
+                    <input
+                      type="number"
+                      min="0"
+                      step="1"
+                      inputmode="numeric"
+                      aria-label="Keys held for {portal.portal_guid}"
+                      aria-invalid={keysInvalid ? 'true' : undefined}
+                      aria-describedby={keysInvalid ? `keys-error-${portal.id}` : undefined}
+                      class:invalid={keysInvalid}
+                      value={getKeysValue(fieldKey)}
+                      oninput={(e) => handleKeysInput(fieldKey, e)}
+                      onblur={(e) => handleKeysBlur(fieldKey, e)}
+                      onkeydown={(e) => handleKeysKeydown(fieldKey, e)}
+                    />
+                  </label>
+                </div>
+                {#if keysInvalid}
+                  <span class="keys-error" id="keys-error-{portal.id}" role="alert">
+                    Enter a whole number (0 or more)
+                  </span>
+                {/if}
+              </div>
+            {/if}
+          </li>
+        {/each}
+      </ul>
+    </details>
 
     <div class="modal-footer">
       <button type="button" class="cta" onclick={() => (showModal = false)}>Done</button>
@@ -298,17 +408,86 @@
     color: #fff;
     font-size: 0.95em;
   }
+  .key-breakdown {
+    color: rgba(255, 255, 255, 0.65);
+    margin-left: 0.25em;
+  }
   .login-hint {
     margin-top: 0.25em;
     font-style: italic;
     color: rgba(255, 255, 255, 0.8);
   }
 
+  .letter-controls {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5em;
+    margin-top: 1em;
+    padding: 0.85em 1em;
+    border-radius: 6px;
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(149, 147, 195, 0.35);
+  }
+  .letter-controls-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75em 1.25em;
+  }
+  .control-field {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5em;
+    color: #fff;
+    font-size: 0.95em;
+  }
+  .letter-controls select,
+  .letter-controls input[type='number'] {
+    font-size: 1em;
+    padding: 0.3em 0.55em;
+  }
+  .floor-hint {
+    margin: 0;
+    font-size: 0.85em;
+    color: rgba(255, 255, 255, 0.75);
+  }
+
+  .portals-details summary {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.35em 1em;
+    cursor: pointer;
+    list-style: none;
+    color: #fff;
+    font-weight: bold;
+    padding: 0.35em 0;
+  }
+  .portals-details summary::-webkit-details-marker {
+    display: none;
+  }
+  .summary-title::before {
+    content: '▸';
+    display: inline-block;
+    margin-right: 0.45em;
+    transition: transform 0.2s ease-in-out;
+  }
+  .portals-details[open] .summary-title::before {
+    transform: rotate(90deg);
+  }
+  .summary-stats {
+    font-size: 0.85em;
+    font-weight: normal;
+    color: rgba(255, 255, 255, 0.7);
+  }
+
   .portal-list {
     list-style: none;
-    margin: 0;
+    margin: 0.65em 0 0;
     padding: 0;
-    max-height: 55vh;
+    max-height: 45vh;
     overflow-y: auto;
     display: flex;
     flex-direction: column;
@@ -397,6 +576,9 @@
     }
     .user-summary {
       justify-content: center;
+    }
+    .letter-controls-row {
+      justify-content: space-between;
     }
     .portal-row {
       flex-direction: column;

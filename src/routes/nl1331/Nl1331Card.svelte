@@ -15,6 +15,8 @@
       ? pb.files.getURL(group.imagePortal, group.imagePortal.portal_image, { thumb: '256x256' })
       : '/images/events/nl1331.png'
   )
+  const effectiveStatus = $derived(isLoggedIn ? progress.effectiveStatus : 'none')
+  const isMarked = $derived(effectiveStatus === 'visited' || effectiveStatus === 'captured')
 </script>
 
 <button type="button" class="portal-card" onclick={onOpen}>
@@ -23,8 +25,22 @@
       src={imageUrl}
       alt={group.name}
       loading="lazy"
+      class:dimmed={isMarked}
       onerror={(e) => { e.currentTarget.src = '/images/events/nl1331.png' }}
     />
+    {#if isMarked}
+      <span
+        class="status-check"
+        class:captured={effectiveStatus === 'captured'}
+        title={effectiveStatus === 'captured' ? 'Captured' : 'Visited'}
+        aria-hidden="true"
+      >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="20 6 9 17 4 12" />
+        </svg>
+      </span>
+      <span class="sr-only">{effectiveStatus === 'captured' ? 'Captured' : 'Visited'}</span>
+    {/if}
     <span class="portal-count" title="{portalCount} unique {portalCount === 1 ? 'portal' : 'portals'}">
       <img src="/images/location.svg" alt="" aria-hidden="true" />
       <span>{portalCount}</span>
@@ -39,9 +55,9 @@
     </p>
     {#if isLoggedIn}
       <div class="user-progress">
-        <span>Visited {progress.visited}/{portalCount}</span>
-        <span>Captured {progress.captured}/{portalCount}</span>
-        <span>Keys {progress.keys}</span>
+        <span>Portals {progress.portalsVisited}/{portalCount}</span>
+        <span>Captured {progress.portalsCaptured}/{portalCount}</span>
+        <span>Keys {progress.totalKeys}</span>
       </div>
     {/if}
   </div>
@@ -85,6 +101,35 @@
     height: 100%;
     object-fit: cover;
     display: block;
+    transition: opacity 0.2s ease-in-out;
+  }
+  .image-wrap > img.dimmed {
+    opacity: 0.4;
+  }
+
+  .status-check {
+    position: absolute;
+    inset: 0;
+    margin: auto;
+    width: 3.25em;
+    height: 3.25em;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(0, 176, 86, 0.9);
+    border: 2px solid #fff;
+    color: #fff;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.7);
+    pointer-events: none;
+  }
+  .status-check.captured {
+    background: rgba(255, 206, 0, 0.92);
+    color: #0e0b1c;
+  }
+  .status-check svg {
+    width: 1.85em;
+    height: 1.85em;
   }
 
   .portal-count {
