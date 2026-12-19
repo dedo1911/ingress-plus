@@ -510,9 +510,10 @@
                   </p>
                 {:else}
                   <p class="explanation">
-                    To delete your Mediagress uploads, contact <a href="mailto:help@ingress.plus">help@ingress.plus</a>.
+                    If you have uploaded Media to Mediagress in the past, then they are not currently linked to you and cannot be deleted automatically.
+                    To delete your Mediagress uploads, contact <a href="mailto:help@ingress.plus">help@ingress.plus</a> and mention your Ingress Agent name under which you have uploaded Media.
                     {#if $featureFlags.VERIFICATION_ENABLED}
-                      You can also <a href={resolve('/verify')}>verify your account</a> to have your Mediagress data deleted automatically.
+                      Alternatively, you can also <a href={resolve('/verify')}>verify your account</a> via IITC to link past Mediagress uploads to your Ingress Plus account, after which they are automatically deleted once you delete your Ingress Plus account.
                     {/if}
                   </p>
                 {/if}
