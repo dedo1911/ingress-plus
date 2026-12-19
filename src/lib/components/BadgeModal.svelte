@@ -212,13 +212,16 @@
          text overflows (there's no scrollbar affordance on iOS). -->
     <div class="body" bind:this={content}>
       <h2>
-        {#if aiStatus?.sparkle}
-          <img src="/images/ai_sparkle.svg" alt="AI" title={aiStatus.hint} class="core-flare" />
-        {/if}
-        {#if badgeData?.core_only}
-          <img src="/images/core.png" alt="C.O.R.E" class="core-flare" />
-        {/if}
-        {title}
+        <!-- Title right after the span: a newline there would render as an
+             extra space under the section's pre-wrap. -->
+        {#if aiStatus?.sparkle || badgeData?.core_only}<span class="flares">
+          {#if aiStatus?.sparkle}
+            <img src="/images/ai_sparkle.svg" alt="AI" title={aiStatus.hint} class="core-flare" />
+          {/if}
+          {#if badgeData?.core_only}
+            <img src="/images/core.png" alt="C.O.R.E" class="core-flare" />
+          {/if}
+        </span>{/if}{title}
       </h2>
       {#if badgeData}
         <hr transition:slide />
@@ -313,6 +316,18 @@
   }
   section h2 {
     margin: 0.5em 0 0 0;
+  }
+  /* Flex drops the template whitespace that the section's pre-wrap would
+     otherwise render as a gap between the images. */
+  .flares {
+    display: inline-flex;
+    align-items: center;
+    vertical-align: middle;
+    gap: 0.15em;
+    margin-right: 0.3em;
+  }
+  .flares img {
+    margin: 0;
   }
   section {
     position: relative;
