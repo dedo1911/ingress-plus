@@ -3,6 +3,7 @@
   import { thumbSize } from '#lib/utils.js'
   import { authData, ownedBadgesByBadge, badgeSize, siteSettings } from '#lib/stores/index.js'
   import BadgeModal from '#lib/components/BadgeModal.svelte'
+  import { AI_STATUSES } from '#lib/aiStatus.js'
 
   const { category, index } = $props()
 
@@ -19,6 +20,7 @@
   const opaque = $derived($authData.isValid ? ($siteSettings.opaqueOwned ? owned : !owned) : false)
   const placeholder = $derived(badge?.hasPlaceholderData)
   const hasWings = $derived(badge?.wings_possible)
+  const aiStatus = $derived(AI_STATUSES[badge?.ai_status])
   const wingsOwned = $derived(
     hasWings &&
     (hasTiers ? tier === tiers.length - 1 : true) &&
@@ -44,6 +46,15 @@
         alt="Placeholder"
         height="{$badgeSize}"
         width="{$badgeSize}"
+      />
+    {/if}
+    {#if aiStatus?.sparkle}
+      <img
+        class="ai_overlay"
+        class:opaque={opaque}
+        src="/images/ai_sparkle.svg"
+        alt="AI"
+        title={aiStatus.hint}
       />
     {/if}
     {#if wingsOwned}
@@ -92,6 +103,25 @@
     width: 65%;
     height: auto;
     pointer-events: none;
+  }
+  /* Badges are pointy-top hexagons laid out as a honeycomb (Category.svelte
+     shifts every other row half a badge right and pulls it up a fifth), so
+     the box's top-right corner is where the tip of the badge above-right
+     sits - there's no empty corner to put this in. Centered on the hex's
+     upper-right edge instead, and raised so a neighbour never covers it. */
+  .badge-wrapper img.ai_overlay {
+    position: absolute;
+    top: 4%;
+    right: 2%;
+    width: 30%;
+    height: auto;
+    z-index: 1;
+    pointer-events: none;
+    /* Same glow as img.core-flare (style.css), the modal's title flares. */
+    filter: drop-shadow(0px 0px 5px var(--color-faction-unaligned));
+  }
+  .badge-wrapper img.ai_overlay.opaque {
+    opacity: 0.2;
   }
   .badge-wrapper img.wings_overlay.opaque {
     opacity: 0.2;

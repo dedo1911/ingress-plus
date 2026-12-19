@@ -4,6 +4,7 @@
   import { authData, ownedBadges, ownedBadgesByBadge, badgeSize } from '#lib/stores/index.js'
   import Modal from '#lib/components/Modal.svelte'
   import Time, { dayjs } from 'svelte-time'
+  import { AI_STATUSES } from '#lib/aiStatus.js'
 
   let {
     showModal = $bindable(),
@@ -109,6 +110,8 @@
   })
 
   const description = $derived(badge.description)
+
+  const aiStatus = $derived(AI_STATUSES[badgeData?.ai_status])
 </script>
 
 <Modal bind:showModal>
@@ -179,10 +182,16 @@
          text overflows (there's no scrollbar affordance on iOS). -->
     <div class="body" bind:this={content}>
       <h2>
-        {#if badgeData?.core_only}
-          <img src="/images/core.png" alt="C.O.R.E" class="core-flare" />
-        {/if}
-        {title}
+        <!-- Title right after the span: a newline there would render as an
+             extra space under the section's pre-wrap. -->
+        {#if aiStatus?.sparkle || badgeData?.core_only}<span class="flares">
+          {#if aiStatus?.sparkle}
+            <img src="/images/ai_sparkle.svg" alt="AI" title={aiStatus.hint} class="core-flare" />
+          {/if}
+          {#if badgeData?.core_only}
+            <img src="/images/core.png" alt="C.O.R.E" class="core-flare" />
+          {/if}
+        </span>{/if}{title}
       </h2>
       {#if badgeData}
         <hr transition:slide />
@@ -198,6 +207,18 @@
           <hr />
           <!-- eslint-disable-next-line svelte/no-at-html-tags -- admin-authored in the PocketBase UI, not user input -->
           <p transition:slide>{@html badgeData.description_extra}</p>
+        {/if}
+        {#if aiStatus}
+          <hr />
+          <div class="ai-status" transition:slide>
+            <p class="ai-hint">{#if aiStatus.sparkle}<img src="/images/ai_sparkle.svg" alt="" height="24" width="24" />{/if}{aiStatus.hint}</p>
+            <details>
+              <summary>More details</summary>
+              <p>{aiStatus.details}</p>
+              <!-- Plain text field rendered as text, never {@html}. -->
+              {#if badgeData.ai_details}<p>{badgeData.ai_details}</p>{/if}
+            </details>
+          </div>
         {/if}
       {/if}
     </div>
@@ -266,6 +287,18 @@
   section h2 {
     margin: 0.5em 0 0 0;
   }
+  /* Flex drops the template whitespace that the section's pre-wrap would
+     otherwise render as a gap between the images. */
+  .flares {
+    display: inline-flex;
+    align-items: center;
+    vertical-align: middle;
+    gap: 0.15em;
+    margin-right: 0.3em;
+  }
+  .flares img {
+    margin: 0;
+  }
   section {
     position: relative;
     z-index: 1;
@@ -283,6 +316,41 @@
   section .body {
     overflow: auto;
     max-height: 50vh;
+    /* Overlay scrollbars (Windows 11 Chrome, macOS, mobile) take no layout
+       space, so without this they cover the end of centered lines. Both
+       sides, so centered text stays centered. */
+    padding: 0 0.75em;
+    /* The section is pre-wrap for badge texts, which also rendered the
+       template's whitespace between the bars and paragraphs as a blank line
+       each (~25px), and that line kept hr/p margins from collapsing. Only
+       the paragraphs, which may hold admin-typed newlines, stay pre-wrap. */
+    white-space: normal;
+  }
+  section .body p {
+    white-space: pre-wrap;
+  }
+  /* Collapses with the paragraphs' 1em, so this alone sets the gap. */
+  section .body > hr {
+    margin-block: 1.6em;
+  }
+  .ai-status {
+    /* Breathing room above Done when the details are collapsed. */
+    padding-bottom: 0.75em;
+  }
+  .ai-hint {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4em;
+    margin-bottom: 0.25em;
+  }
+  .ai-status summary {
+    cursor: pointer;
+    font-size: smaller;
+  }
+  .ai-status details p {
+    font-size: smaller;
+    text-align: left;
   }
   div.footer {
     display: flex;
