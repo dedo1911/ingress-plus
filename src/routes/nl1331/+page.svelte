@@ -444,7 +444,10 @@
 
   .grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    /* Cap at 4 columns inside the 1200px container (matching /badges et al.) so
+       cards stay ~288px wide at 1280/1440/1920px and fit all three progress
+       counters on one line, while stepping down to 3/2/1 on smaller viewports. */
+    grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
     gap: 1em;
   }
 </style>

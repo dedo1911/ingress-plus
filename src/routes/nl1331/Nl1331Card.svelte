@@ -58,15 +58,15 @@
     {#if isLoggedIn}
       <div class="user-progress">
         <span class="progress-item">
-          <img src="/images/nl1331/icon_visited.png" alt="" class="counter-icon" />
+          <img src="/images/nl1331/icon_visited.png" alt="" class="counter-icon icon-visited" />
           Visited {progress.portalsVisited}/{portalCount}
         </span>
         <span class="progress-item">
-          <img src="/images/nl1331/icon_captured.png" alt="" class="counter-icon" />
+          <img src="/images/nl1331/icon_captured.png" alt="" class="counter-icon icon-captured" />
           Captured {progress.portalsCaptured}/{portalCount}
         </span>
         <span class="progress-item">
-          <img src="/images/nl1331/icon_portalkey.png" alt="" class="counter-icon" />
+          <img src="/images/nl1331/icon_portalkey.png" alt="" class="counter-icon icon-keys" />
           Keys {progress.totalKeys}
         </span>
       </div>
@@ -183,23 +183,37 @@
   .user-progress {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.35em 0.75em;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.25em 0.5em;
     margin-top: 0.25em;
     padding-top: 0.45em;
     border-top: 1px solid rgba(255, 255, 255, 0.12);
-    font-size: 0.85em;
+    font-size: 0.8em;
     color: #fff;
   }
   .progress-item {
     display: inline-flex;
     align-items: center;
-    gap: 0.3em;
+    gap: 0.25em;
+    white-space: nowrap;
   }
   .counter-icon {
-    height: 1em;
     width: auto;
     display: block;
     flex-shrink: 0;
+  }
+  /* Visually balance the three glyphs despite very different aspect ratios and
+     fill density: visited (65x65 starburst) and captured (72x86 spire) are
+     sparse, while portalkey (116x46, 2.5:1) is wide and solid. */
+  .icon-visited {
+    height: 1.45em;
+  }
+  .icon-captured {
+    height: 1.55em;
+  }
+  .icon-keys {
+    height: 0.8em;
   }
 
   .sr-only {
