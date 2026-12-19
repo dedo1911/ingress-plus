@@ -48,6 +48,10 @@ h2 a:link, h2 a:visited, h2 a:hover, h2 a:active {
   --color-faction-resistance: #00adef;
   --color-faction-machina: #ff2020;
 
+  /* Neutral (non-faction) status accents for the NL-1331 tracker. */
+  --color-nl1331-visited: #f2d04e;
+  --color-nl1331-captured: #2cc4b8;
+
   --toastBarHeight: 0;
   --toastContainerTop: auto;
   --toastContainerRight: auto;

@@ -52,8 +52,13 @@
     background: none;
     border: none;
     padding: 0;
-    min-width: min(32em, 100vw);
-    max-width: 1000px;
+    /* Use % (viewport excluding any classic scrollbar) with a 1em gutter on
+       each side rather than 100vw: on narrow viewports min-width: 100vw forced
+       <dialog> edge-to-edge so margin: auto couldn't center narrower cards and
+       wider modals clipped into the right scrollbar. Desktop (>= 34em) is
+       unchanged (32em..1000px). */
+    min-width: min(32em, calc(100% - 2em));
+    max-width: min(1000px, calc(100% - 2em));
     overflow: visible;
     animation: zoom 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
   }

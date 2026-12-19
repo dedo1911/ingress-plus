@@ -116,6 +116,13 @@
         <img src="/images/medal.svg" alt="Badges" /> Badges
       </li>
     </a>
+    {#if $featureFlags.NL1331_TRACKER_ENABLED}
+      <a href={resolve('/nl1331')}>
+        <li class="{pathname === '/nl1331' ? 'active' : ''}">
+          <img src="/images/nl1331/nl1331_badge.png" alt="NL-1331" /> NL-1331
+        </li>
+      </a>
+    {/if}
     <a href={resolve('/media')}>
       <li class="{pathname === '/media' ? 'active' : ''}">
         <img src="/images/mediagress.png" alt="Mediagress" /> Mediagress
