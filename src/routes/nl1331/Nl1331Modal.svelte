@@ -374,7 +374,11 @@
 
 <style>
   .modal-card {
-    width: min(760px, 92vw);
+    /* Let Modal's <dialog> cap width to (100% - 2em) on narrow viewports so
+       the card always fills and centers inside the dialog instead of sitting
+       left-aligned inside a wider <dialog>. */
+    width: 760px;
+    max-width: 100%;
     box-sizing: border-box;
     background: rgba(14, 11, 28, 0.95);
     color: #9593c3;
