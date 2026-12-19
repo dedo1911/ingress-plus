@@ -490,11 +490,11 @@
     font-weight: bold;
   }
   .segment-btn.active.visited {
-    background: rgba(0, 176, 86, 0.88);
-    color: #fff;
+    background: var(--color-nl1331-visited);
+    color: #0e0b1c;
   }
   .segment-btn.active.captured {
-    background: rgba(255, 206, 0, 0.92);
+    background: var(--color-nl1331-captured);
     color: #0e0b1c;
   }
   .segment-btn:disabled {

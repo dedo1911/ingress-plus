@@ -62,7 +62,7 @@
     </p>
     {#if isLoggedIn}
       <div class="user-progress">
-        <span class="progress-item" class:complete={counterState.visitedComplete}>
+        <span class="progress-item" class:visited-complete={counterState.visitedComplete}>
           <img src="/images/nl1331/icon_visited.png" alt="" class="counter-icon icon-visited" />
           {#if counterState.showCounts}
             Visited {progress.portalsVisited}/{portalCount}
@@ -70,7 +70,7 @@
             Visited<span class="sr-only">: {counterState.visitedComplete ? 'yes' : 'no'}</span>
           {/if}
         </span>
-        <span class="progress-item" class:complete={counterState.capturedComplete}>
+        <span class="progress-item" class:captured-complete={counterState.capturedComplete}>
           <img src="/images/nl1331/icon_captured.png" alt="" class="counter-icon icon-captured" />
           {#if counterState.showCounts}
             Captured {progress.portalsCaptured}/{portalCount}
@@ -141,14 +141,14 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    background: rgba(0, 176, 86, 0.9);
+    background: var(--color-nl1331-visited);
     border: 2px solid #fff;
-    color: #fff;
+    color: #0e0b1c;
     box-shadow: 0 2px 10px rgba(0, 0, 0, 0.7);
     pointer-events: none;
   }
   .status-check.captured {
-    background: rgba(255, 206, 0, 0.92);
+    background: var(--color-nl1331-captured);
     color: #0e0b1c;
   }
   .status-check svg {
@@ -211,8 +211,11 @@
     gap: 0.25em;
     white-space: nowrap;
   }
-  .progress-item.complete {
-    color: var(--color-faction-enlightened);
+  .progress-item.visited-complete {
+    color: var(--color-nl1331-visited);
+  }
+  .progress-item.captured-complete {
+    color: var(--color-nl1331-captured);
   }
   .counter-icon {
     width: auto;
