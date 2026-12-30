@@ -233,9 +233,11 @@
   /* Without its own stacking context, this container's z-index:3 event-row (below)
      would be compared against every other event-row in the list rather than just its
      own siblings, so later events (later in DOM order, same z-index) would always paint
-     over an earlier event's open Add to Calendar dropdown. :focus-within raises the
-     open one above the rest for as long as the dropdown holds focus. */
-  div.event-container:focus-within {
+     over an earlier event's open Add to Calendar dropdown. This raises the open one
+     above the rest. :focus-within can't be used for it: opened by mouse or touch, the
+     button doesn't keep focus. It sets atcb-last-event to openList:<id> on opening and
+     to closeList:<reason> on closing instead. */
+  div.event-container:has(:global(add-to-calendar-button[atcb-last-event^="openList"])) {
     z-index: 5;
   }
   div.event-row {
